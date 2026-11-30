@@ -20,6 +20,12 @@
           "cameraPermission": "Permita que o RebanhoSmart use a câmera para fotografar o animal.",
           "photosPermission": "Permita que o RebanhoSmart acesse suas fotos para anexar um animal."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1B5E20"
+        }
       ]
     ],
     "web": {

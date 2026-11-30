@@ -25,6 +25,7 @@ import {
 } from 'react-native';
 
 import { colors, fonts } from '../theme';
+import type { NotificationPermissionStatus } from '../services/notifications';
 import { BottomNavigation, type AppTabIndex } from './BottomNavigation';
 import { ListLoadState, type ListLoadStatus } from './ListLoadState';
 import { ScreenSafeArea as SafeAreaView } from './ScreenSafeArea';
@@ -108,8 +109,13 @@ export const MOCK_ALERTS: AlertItem[] = [
 
 interface AlertsScreenProps {
   alerts: AlertItem[];
+  handlingAlertsAvailable?: boolean;
+  notificationPermissionStatus: NotificationPermissionStatus;
+  notificationError: string | null;
+  syncStatus: 'synced' | 'offline' | 'pending';
   loadStatus: ListLoadStatus;
   onRetryLoad: () => void;
+  onEnableNotifications: () => Promise<void>;
   selectedAlertId: string | null;
   onSelectAlert: (handlingId: string) => void;
   onClearSelectedAlert: () => void;
@@ -125,8 +131,13 @@ const FILTERS: { key: AlertFilter; label: string }[] = [
 
 export function AlertsScreen({
   alerts,
+  handlingAlertsAvailable = false,
+  notificationPermissionStatus,
+  notificationError,
+  syncStatus,
   loadStatus,
   onRetryLoad,
+  onEnableNotifications,
   selectedAlertId,
   onSelectAlert,
   onClearSelectedAlert,
@@ -134,7 +145,6 @@ export function AlertsScreen({
   onTabChange,
 }: AlertsScreenProps) {
   const [activeFilter, setActiveFilter] = useState<AlertFilter>('todos');
-  const [hasNotificationPermission] = useState(false);
   const [isPermissionBannerVisible, setIsPermissionBannerVisible] = useState(true);
 
   const selectedAlert = alerts.find((alert) => alert.handlingId === selectedAlertId);
@@ -168,26 +178,75 @@ export function AlertsScreen({
         <View style={styles.topBar}>
           <View style={styles.titleGroup}>
             <Text accessibilityRole="header" numberOfLines={1} style={styles.pageTitle}>Alertas do Rebanho</Text>
-            <Text style={styles.totalCount}>{alerts.length} {alerts.length === 1 ? 'pendência' : 'pendências'}</Text>
+            <Text style={styles.totalCount}>
+              {handlingAlertsAvailable
+                ? `${alerts.length} ${alerts.length === 1 ? 'pendência' : 'pendências'}`
+                : 'Não sincronizados'}
+            </Text>
           </View>
-          <View style={styles.offlineBadge}>
-            <CheckCircle2 color={colors.success} size={16} />
-            <Text style={styles.offlineText}>Disponível offline</Text>
+          <View style={[
+            styles.offlineBadge,
+            (!handlingAlertsAvailable || syncStatus === 'pending') && styles.unsyncedBadge,
+          ]}>
+            {handlingAlertsAvailable && syncStatus !== 'pending'
+              ? <CheckCircle2 color={colors.success} size={16} />
+              : <Info color={colors.muted} size={16} />}
+            <Text style={[
+              styles.offlineText,
+              (!handlingAlertsAvailable || syncStatus === 'pending') && styles.unsyncedText,
+            ]}>
+              {!handlingAlertsAvailable
+                ? 'Sem sincronização'
+                : syncStatus === 'pending'
+                  ? 'Pendente de sincronização'
+                  : syncStatus === 'offline' ? 'Disponível offline' : 'Sincronizado'}
+            </Text>
           </View>
         </View>
 
-        {hasNotificationPermission || !isPermissionBannerVisible ? null : (
+        {!handlingAlertsAvailable
+          || !isPermissionBannerVisible
+          || (notificationPermissionStatus === 'granted' && !notificationError)
+          ? null : (
           <View style={styles.permissionBanner}>
             <View style={styles.permissionIcon}>
-              <BellOff color="#D97706" size={21} />
+              {notificationPermissionStatus === 'granted'
+                ? <Bell color={colors.primary} size={21} />
+                : <BellOff color="#D97706" size={21} />}
             </View>
             <View style={styles.permissionContent}>
-              <Text style={styles.permissionTitle}>Notificações externas desativadas</Text>
+              <Text style={styles.permissionTitle}>
+                {notificationError
+                  ? 'Não foi possível agendar os avisos'
+                  : notificationPermissionStatus === 'denied'
+                    ? 'Notificações do sistema desativadas'
+                    : 'Ative as notificações do sistema'}
+              </Text>
               <Text style={styles.permissionDescription}>
-                Você continua vendo todos os alertas aqui no app. Para receber avisos na tela bloqueada do celular, ative as notificações nas configurações.
+                {notificationError
+                  ?? (notificationPermissionStatus === 'denied'
+                    ? 'Os alertas continuam disponíveis aqui no app. Ative a permissão nas configurações do aparelho para receber avisos na tela bloqueada.'
+                    : 'Receba um aviso às 9h na data prevista de cada manejo. Os alertas continuam disponíveis aqui no app se você não ativar esta opção.')}
               </Text>
               <View style={styles.permissionActions}>
-                <Pressable accessibilityRole="button" onPress={() => setIsPermissionBannerVisible(false)} style={styles.permissionAction}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => { void onEnableNotifications(); }}
+                  style={styles.permissionAction}
+                >
+                  <Text style={styles.permissionActionText}>
+                    {notificationError
+                      ? 'Tentar novamente'
+                      : notificationPermissionStatus === 'denied'
+                        ? 'Abrir configurações'
+                        : 'Ativar notificações'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setIsPermissionBannerVisible(false)}
+                  style={styles.permissionAction}
+                >
                   <Text style={styles.permissionActionText}>Dispensar aviso</Text>
                 </Pressable>
               </View>
@@ -237,7 +296,7 @@ export function AlertsScreen({
                 tone="upcoming"
               />
             ) : null}
-            {filteredAlerts.length === 0 ? <EmptyAlerts /> : null}
+            {filteredAlerts.length === 0 ? <EmptyAlerts handlingAlertsAvailable={handlingAlertsAvailable} /> : null}
           </ScrollView>
         )}
 
@@ -393,12 +452,19 @@ function DetailRow({ icon: Icon, label, value }: { icon: typeof Tag; label: stri
   );
 }
 
-function EmptyAlerts() {
+function EmptyAlerts({ handlingAlertsAvailable }: { handlingAlertsAvailable: boolean }) {
+  const EmptyIcon = handlingAlertsAvailable ? CheckCircle2 : Info;
   return (
     <View style={styles.emptyState}>
-      <View style={styles.emptyIcon}><CheckCircle2 color={colors.primary} size={43} strokeWidth={2} /></View>
-      <Text style={styles.emptyTitle}>Nenhum alerta pendente</Text>
-      <Text style={styles.emptyDescription}>Todos os manejos e vacinações do rebanho estão em dia.</Text>
+      <View style={styles.emptyIcon}><EmptyIcon color={colors.primary} size={43} strokeWidth={2} /></View>
+      <Text style={styles.emptyTitle}>
+        {handlingAlertsAvailable ? 'Nenhum alerta pendente' : 'Alertas ainda não sincronizados'}
+      </Text>
+      <Text style={styles.emptyDescription}>
+        {handlingAlertsAvailable
+          ? 'Todos os manejos e vacinações do rebanho estão em dia.'
+          : 'Os alertas serão exibidos quando os manejos forem conectados ao banco remoto.'}
+      </Text>
     </View>
   );
 }
@@ -417,13 +483,15 @@ const styles = StyleSheet.create({
   totalCount: { color: colors.muted, fontFamily: fonts.medium, fontSize: 16, lineHeight: 21 },
   offlineBadge: { alignItems: 'center', backgroundColor: '#F0FDF4', borderColor: '#BBF7D0', borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 4, minHeight: 36, paddingHorizontal: 7 },
   offlineText: { color: colors.success, fontFamily: fonts.semibold, fontSize: 13 },
+  unsyncedBadge: { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' },
+  unsyncedText: { color: colors.muted },
   permissionBanner: { alignItems: 'flex-start', backgroundColor: '#FFFBEB', borderColor: '#FDE68A', borderRadius: 11, borderWidth: 1, flexDirection: 'row', gap: 9, marginHorizontal: 14, marginTop: 11, padding: 11 },
   permissionIcon: { alignItems: 'center', backgroundColor: '#FEF3C7', borderRadius: 20, height: 40, justifyContent: 'center', width: 40 },
   permissionContent: { flex: 1, gap: 4 },
   permissionTitle: { color: '#92400E', fontFamily: fonts.semibold, fontSize: 16, lineHeight: 22 },
   permissionDescription: { color: '#92400E', fontFamily: fonts.regular, fontSize: 16, lineHeight: 21 },
-  permissionActions: { alignItems: 'center', flexDirection: 'row', gap: 14, marginTop: 2, minHeight: 42 },
-  permissionAction: { justifyContent: 'center', minHeight: 42 },
+  permissionActions: { alignItems: 'center', flexDirection: 'row', gap: 14, marginTop: 2, minHeight: 48 },
+  permissionAction: { justifyContent: 'center', minHeight: 48 },
   permissionActionText: { color: colors.primary, fontFamily: fonts.bold, fontSize: 16 },
   filterRow: { flexDirection: 'row', gap: 7, paddingHorizontal: 14, paddingVertical: 11 },
   filterPill: { alignItems: 'center', backgroundColor: colors.input, borderColor: '#CBD5E1', borderRadius: 22, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: 46, paddingHorizontal: 4 },

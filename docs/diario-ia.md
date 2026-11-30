@@ -236,6 +236,110 @@ O usuário confirmou a conclusão dos testes das listagens e conduziu a prioriza
 
 ---
 
+## Sessão 12 — Backend Supabase e autenticação
+
+**Objetivo:** conectar o aplicativo a uma base remota e proteger o acesso aos dados de cada usuário.
+
+**Uso da IA:**
+- apoio na integração do Supabase Auth com cadastro e login por e-mail;
+- organização do esquema relacional para perfis, animais, pesagens, manejos e participantes;
+- revisão da configuração por variáveis de ambiente e das políticas de Row Level Security (RLS);
+- depuração de erros de integração e documentação dos passos de configuração.
+
+**Resultado aproveitado:**
+- autenticação remota e acesso privado às telas do aplicativo;
+- persistência em PostgreSQL com políticas que restringem os registros ao usuário autenticado;
+- documentação da URL e chave pública do Supabase, migrations e secrets da Edge Function sem registrar segredos no repositório.
+
+**Revisão humana:**
+O grupo configurou o projeto Supabase, aplicou as migrations e testou o cadastro e o acesso com conta autenticada. As credenciais privadas permaneceram fora do aplicativo e do repositório.
+
+---
+
+## Sessão 13 — Consulta Inteligente integrada
+
+**Objetivo:** responder perguntas em linguagem natural usando os registros do rebanho sem permitir que a IA altere dados.
+
+**Uso da IA:**
+- implementação da classificação de perguntas pela Edge Function com Gemini;
+- consulta dos registros usando a sessão do usuário e as políticas RLS;
+- criação de respostas de contingência para falhas do serviço ou solicitações que não possam ser interpretadas;
+- validação da integração e esclarecimento dos limites das perguntas suportadas.
+
+**Resultado aproveitado:**
+- consultas para manejos atrasados, partos próximos, pendências da semana e maior ganho de peso;
+- resposta derivada dos registros do usuário, sem enviar o conteúdo do rebanho ao modelo;
+- mensagem de indisponibilidade que mantém as demais áreas do app utilizáveis.
+
+**Revisão humana:**
+O usuário testou a Consulta Inteligente e identificou que uma pergunta sobre a quantidade total de animais não era respondida. O grupo manteve a funcionalidade consultiva delimitada às intenções implementadas, sem apresentar a IA como capaz de responder qualquer pergunta.
+
+---
+
+## Sessão 14 — Operação offline e sincronização
+
+**Objetivo:** manter as operações principais disponíveis depois que os dados forem carregados, mesmo sem conexão.
+
+**Uso da IA:**
+- análise do fluxo de cache por conta, projeção local e fila de sincronização;
+- implementação e revisão de gravações locais para animais, pesagens e manejos;
+- criação de uma migration para tornar repetível a criação de manejos durante a sincronização;
+- investigação de falha observada no modo avião e ajuste para consultar o estado de conectividade mais recente antes de enfileirar operações.
+
+**Resultado aproveitado:**
+- cache remoto isolado por usuário e fila persistida de operações;
+- estados de sincronização apresentados ao usuário;
+- envio automático ao restabelecer a conexão, com identificadores estáveis para evitar duplicações.
+
+**Revisão humana:**
+O usuário aplicou a migration e testou a criação offline de um animal e a sincronização ao reconectar. Após corrigir a condição de conectividade observada no teste, confirmou que o fluxo funcionou.
+
+---
+
+## Sessão 15 — Concorrência otimista
+
+**Objetivo:** impedir que uma sessão desatualizada sobrescreva silenciosamente alterações mais recentes.
+
+**Uso da IA:**
+- análise dos pontos de gravação de animais e conclusão de manejos;
+- implementação de controle de versão e tratamento explícito de conflitos;
+- criação da migration de concorrência e documentação do teste com duas sessões;
+- validação de tipos e exportação Android.
+
+**Resultado aproveitado:**
+- uma gravação baseada em versão antiga é rejeitada;
+- o aplicativo informa o conflito e permite atualizar os dados antes de uma nova tentativa.
+
+**Revisão humana:**
+O usuário aplicou a migration, realizou o teste de concorrência e confirmou a validação da fase.
+
+---
+
+## Sessão 16 — Notificações do sistema
+
+**Objetivo:** implementar notificações de sistema para os manejos próximos e atrasados, conforme o RF-13 do PRD.
+
+**Uso da IA:**
+- análise do requisito e do fluxo existente de alertas;
+- identificação de que a permissão de notificações ainda era apenas um aviso visual e que não havia integração com notificações do sistema;
+- esclarecimento da frequência desejada com o usuário antes da implementação;
+- integração do `expo-notifications`, agendamento local, solicitação e tratamento da permissão, cancelamento de lembretes concluídos e abertura do manejo correspondente ao tocar na notificação;
+- verificação com TypeScript, exportação Android do Expo e `git diff --check`.
+
+**Decisão do usuário:**
+Um aviso às 9h na data prevista de cada manejo pendente. Para manejos já atrasados, um aviso imediato único, sem repetição diária.
+
+**Resultado aproveitado:**
+- notificações locais, sem dependência de serviço remoto ou nova migration do banco;
+- lembretes associados à conta e ao identificador do manejo;
+- manutenção dos alertas dentro do app quando a permissão do sistema não é concedida;
+- navegação da notificação para o detalhe do manejo relacionado.
+
+**Revisão humana:**
+O usuário confirmou que a fase foi concluída após os testes no dispositivo. As verificações técnicas também passaram: TypeScript, exportação Android e verificação de formatação do diff.
+
+---
+
 ## Observações sobre uso responsável de IA
 
 - Nenhuma resposta da IA foi considerada automaticamente correta.

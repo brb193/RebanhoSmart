@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   AlertTriangle,
   Baby,
@@ -18,6 +17,7 @@ import {
   Wifi,
 } from 'lucide-react-native';
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -60,23 +60,34 @@ const HERD_CATEGORIES: HerdCategory[] = [
 interface DashboardScreenProps {
   animals: Animal[];
   alerts: AlertItem[];
+  handlingAlertsAvailable?: boolean;
+  syncStatus: 'synced' | 'offline' | 'pending';
+  syncError?: boolean;
+  syncConflict?: boolean;
+  onRetrySync?: () => void;
   onNavigateToDashboard?: () => void;
   onNavigateToAnimals?: () => void;
   onNavigateToAlerts?: () => void;
   onNavigateToConsultation?: () => void;
   onOpenStateCatalog?: () => void;
+  onSignOut?: () => void;
 }
 
 export function DashboardScreen({
   animals,
   alerts,
+  handlingAlertsAvailable = false,
+  syncStatus,
+  syncError = false,
+  syncConflict = false,
+  onRetrySync,
   onNavigateToDashboard,
   onNavigateToAnimals: onNavigateToAnimalsProp,
   onNavigateToAlerts: onNavigateToAlertsProp,
   onNavigateToConsultation: onNavigateToConsultationProp,
   onOpenStateCatalog,
+  onSignOut,
 }: DashboardScreenProps) {
-  const [isOffline, setIsOffline] = useState(false);
   const herdCategories = HERD_CATEGORIES.map((category) => ({
     ...category,
     count: animals.filter((animal) => animal.categoria === category.label).length,
@@ -125,17 +136,34 @@ export function DashboardScreen({
             </View>
 
             <View style={styles.topBarActions}>
-              <Pressable
-                accessibilityHint="Alterna entre os status sincronizado e disponível offline"
-                accessibilityRole="button"
-                accessibilityState={{ selected: isOffline }}
-                onPress={() => setIsOffline((current) => !current)}
-                style={({ pressed }) => [styles.connectionBadge, isOffline && styles.offlineBadge, pressed && styles.pressed]}
+              <View
+                accessibilityLabel={getSyncStatusLabel(syncStatus)}
+                style={[styles.connectionBadge, syncStatus !== 'synced' && styles.offlineBadge]}
               >
-                {isOffline ? <Wifi color="#1E3A8A" size={16} strokeWidth={2.4} /> : <CheckCircle2 color={colors.success} size={16} strokeWidth={2.4} />}
-                <Text style={[styles.connectionText, isOffline && styles.offlineText]}>{isOffline ? 'Disponível offline' : 'Sincronizado'}</Text>
-              </Pressable>
-              <Pressable accessibilityLabel="Perfil do produtor" onPress={() => console.log('Abrir perfil do produtor')} style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}>
+                {syncStatus === 'synced'
+                  ? <CheckCircle2 color={colors.success} size={16} strokeWidth={2.4} />
+                  : syncStatus === 'pending'
+                    ? <Clock color={colors.warning} size={16} strokeWidth={2.4} />
+                    : <Wifi color="#1E3A8A" size={16} strokeWidth={2.4} />}
+                <Text style={[styles.connectionText, syncStatus !== 'synced' && styles.offlineText]}>
+                  {syncStatus === 'pending'
+                    ? 'Pendente'
+                    : syncStatus === 'offline' ? 'Offline' : 'Sincronizado'}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityHint="Abre a opção para encerrar sua sessão"
+                accessibilityLabel="Opções da conta"
+                onPress={() => Alert.alert(
+                  'Sair da conta?',
+                  'Você precisará entrar novamente para acessar seu rebanho.',
+                  [
+                    { text: 'Cancelar', style: 'cancel' },
+                    { text: 'Sair', style: 'destructive', onPress: onSignOut },
+                  ],
+                )}
+                style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}
+              >
                 <User color={colors.white} size={20} strokeWidth={2.4} />
               </Pressable>
             </View>
@@ -144,12 +172,36 @@ export function DashboardScreen({
         </View>
 
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <View style={styles.offlineCard}>
-            <View style={styles.offlineIcon}>
-              <ShieldCheck color={colors.primary} size={20} strokeWidth={2.4} />
+          {syncStatus !== 'synced' ? (
+            <View style={styles.offlineCard}>
+              <View style={styles.offlineIcon}>
+                <ShieldCheck color={colors.primary} size={20} strokeWidth={2.4} />
+              </View>
+              <View style={styles.offlineMessage}>
+                <Text style={styles.offlineTextBody}>
+                  {syncConflict
+                    ? 'Uma alteração pendente entrou em conflito com uma versão mais recente. Atualizar descarta as alterações locais deste registro e carrega os dados do servidor.'
+                    : syncError
+                      ? 'Não foi possível sincronizar. As alterações continuam salvas no aparelho; verifique a conexão ou a configuração do servidor.'
+                    : syncStatus === 'pending'
+                      ? 'Pendente de sincronização. As alterações estão salvas no aparelho e serão enviadas quando possível.'
+                      : 'Disponível offline. Sem conexão, os dados já carregados continuam acessíveis no aparelho.'}
+                </Text>
+                {syncError ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={syncConflict ? 'Atualizar dados e descartar a alteração local em conflito' : 'Tentar sincronizar novamente'}
+                    onPress={onRetrySync}
+                    style={({ pressed }) => [styles.retrySyncButton, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.retrySyncText}>
+                      {syncConflict ? 'Atualizar dados' : 'Tentar novamente'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
-            <Text style={styles.offlineTextBody}>Modo offline pronto: seus lançamentos ficam seguros no celular mesmo sem conexão.</Text>
-          </View>
+          ) : null}
 
           <View style={styles.herdCard}>
             <View style={styles.cardHeader}>
@@ -160,7 +212,7 @@ export function DashboardScreen({
             </View>
             <View style={styles.herdMetricRow}>
               <Text style={styles.herdNumber}>{animals.length}</Text>
-              <Text style={styles.herdLabel}>animais ativos</Text>
+              <Text style={styles.herdLabel}>animais cadastrados</Text>
             </View>
             <View style={styles.categoryGrid}>
               {herdCategories.map((category) => (
@@ -178,11 +230,11 @@ export function DashboardScreen({
           <View style={styles.attentionSection}>
             <View style={styles.attentionHeading}>
               <Text style={styles.sectionTitle}>Atenção do Rebanho</Text>
-              <Text style={styles.sectionKicker}>Manejos</Text>
+              <Text style={styles.sectionKicker}>{handlingAlertsAvailable ? 'Manejos' : 'Não sincronizado'}</Text>
             </View>
             <View style={styles.attentionCards}>
-              <AttentionCard count={String(upcomingAlerts.length)} icon={<Clock color={colors.white} size={20} strokeWidth={2.4} />} label="PRÓXIMOS" tone="soon" />
-              <AttentionCard count={String(delayedAlerts.length)} icon={<AlertTriangle color={colors.white} size={20} strokeWidth={2.4} />} label="ATRASADOS" tone="late" />
+              <AttentionCard count={handlingAlertsAvailable ? String(upcomingAlerts.length) : '—'} icon={<Clock color={colors.white} size={20} strokeWidth={2.4} />} label="PRÓXIMOS" tone="soon" />
+              <AttentionCard count={handlingAlertsAvailable ? String(delayedAlerts.length) : '—'} icon={<AlertTriangle color={colors.white} size={20} strokeWidth={2.4} />} label="ATRASADOS" tone="late" />
             </View>
           </View>
 
@@ -198,6 +250,9 @@ export function DashboardScreen({
               {upcomingHandlings.map((handling) => (
                 <HandlingRow key={handling.id} handling={handling} />
               ))}
+              {!handlingAlertsAvailable ? (
+                <Text style={styles.handlingNotice}>Os manejos ainda não estão conectados ao banco remoto.</Text>
+              ) : null}
             </View>
           </View>
 
@@ -228,6 +283,11 @@ export function DashboardScreen({
       </View>
     </SafeAreaView>
   );
+}
+
+function getSyncStatusLabel(status: 'synced' | 'offline' | 'pending'): string {
+  if (status === 'pending') return 'Pendente de sincronização';
+  return status === 'offline' ? 'Disponível offline' : 'Sincronizado';
 }
 
 function AttentionCard({ count, icon, label, tone }: { count: string; icon: React.ReactNode; label: string; tone: 'late' | 'soon' }) {
@@ -489,6 +549,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
   },
+  handlingNotice: {
+    color: colors.muted,
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    padding: 14,
+  },
   handlingMeta: {
     color: colors.muted,
     fontFamily: fonts.regular,
@@ -599,6 +665,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 36,
   },
+  offlineMessage: {
+    flex: 1,
+    gap: 8,
+  },
   offlineText: {
     color: '#1E3A8A',
   },
@@ -608,6 +678,15 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 14,
     lineHeight: 20,
+  },
+  retrySyncButton: {
+    alignSelf: 'flex-start',
+    paddingVertical: 2,
+  },
+  retrySyncText: {
+    color: colors.primary,
+    fontFamily: fonts.semibold,
+    fontSize: 13,
   },
   phoneFrame: {
     backgroundColor: colors.page,

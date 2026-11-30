@@ -39,9 +39,50 @@ O projeto é direcionado a dispositivos móveis; a execução web não está con
 
 ### Dados locais
 
-Na primeira abertura, o aplicativo inicializa o armazenamento local com 40 animais e alertas demonstrativos. Cadastros, alterações, pesagens, manejos e alertas resolvidos são mantidos no aparelho. A autenticação, o Firebase e a consulta a um serviço de IA ainda são demonstrações, sem integração remota.
+O app mantém um cache remoto e uma fila de alterações separados por conta. Após pelo menos um carregamento bem-sucedido, animais, pesagens, manejos e alertas podem ser consultados sem conexão. Cadastros, edições e exclusões de animais, pesagens e manejos feitos sem rede — ou durante uma falha de transporte — ficam no aparelho como **Pendente de sincronização** e são enviados automaticamente quando a conexão retorna. O status geral informa **Sincronizado**, **Disponível offline** ou **Pendente de sincronização**.
 
-Para reiniciar os dados de demonstração em um dispositivo Android, limpe os dados do aplicativo nas configurações do sistema ou reinstale o Expo Go. Essa ação remove também os registros criados localmente.
+O primeiro login e o primeiro carregamento do rebanho exigem internet. A Consulta Inteligente também exige conexão. Dados demonstrativos e históricos locais legados são preservados em armazenamento separado; não aparecem como animais reais e nunca são enviados ao Supabase. Fotos continuam apenas no aparelho. Limpar os dados do aplicativo ou reinstalar o Expo Go remove o cache e as alterações ainda pendentes; dados já sincronizados permanecem no Supabase.
+
+### Notificações de manejos
+
+Na aba **Alertas**, toque em **Ativar notificações** e conceda a permissão do sistema. O app agenda uma notificação local às 9h da data prevista de cada manejo pendente; manejos que já estiverem atrasados ao ativar ou atualizar os lembretes geram um único aviso imediato, sem repetição diária. Ao tocar no aviso, o app abre somente o manejo correspondente. Se a permissão for negada, os alertas continuam disponíveis normalmente dentro do app.
+
+As notificações são locais e não dependem de serviço remoto; podem ser testadas no Expo Go em Android. Para testar, crie um manejo pendente para uma data próxima, habilite as notificações e confirme o aviso às 9h no dia previsto. Para testar um manejo atrasado, habilite a permissão com um manejo cuja data já passou; deve aparecer um aviso imediato apenas uma vez. Toque nele e confira se o detalhe do manejo correto é aberto. Conclua um manejo pendente e confirme que seu lembrete agendado é cancelado.
+
+### Preparação do Supabase
+
+1. Crie um projeto no [Supabase](https://supabase.com/dashboard).
+2. No painel do projeto, abra **Connect** ou **Project Settings → API Keys** e copie a **Project URL** e a chave pública **Publishable** (começa com `sb_publishable_`).
+3. Crie um arquivo `.env` na raiz do projeto com os valores de `.env.example`. Esse arquivo é ignorado pelo Git.
+4. No painel do projeto, abra **SQL Editor**, crie consultas e execute, nesta ordem, cada migration uma única vez: [`20261128115300_initial_schema.sql`](supabase/migrations/20261128115300_initial_schema.sql), [`20261128170000_handling_rpc.sql`](supabase/migrations/20261128170000_handling_rpc.sql), [`20261129190000_offline_handling_idempotency.sql`](supabase/migrations/20261129190000_offline_handling_idempotency.sql) e [`20261129204900_optimistic_concurrency.sql`](supabase/migrations/20261129204900_optimistic_concurrency.sql). Se as três primeiras já foram executadas neste projeto, execute **somente a quarta migration**; não reaplique as anteriores.
+5. Em **Authentication → Sign In / Providers**, habilite o provedor de e-mail e senha. Se a confirmação de e-mail estiver habilitada, confirme o endereço recebido antes de fazer login no app.
+6. Reinicie o Expo após criar ou alterar `.env`, para carregar a URL e a chave Publishable.
+
+As migrations criam o esquema, índices, políticas RLS para isolar os registros por usuário e RPCs transacionais. A terceira migration adiciona uma RPC com identificador estável para evitar duplicar um manejo se a conexão cair durante a sincronização. A quarta adiciona versionamento otimista para animais e manejos: uma alteração baseada em uma versão desatualizada é bloqueada em vez de sobrescrever a versão mais recente. Ao atualizar após um conflito offline, as alterações locais pendentes daquele registro são descartadas e os dados remotos atuais são carregados. As migrations não criam usuários nem dados demonstrativos. Alertas são derivados dos participantes pendentes, incluindo execuções parciais. Animais são removidos logicamente (`deleted_at`) para preservar o histórico. Fotos têm apenas um campo de caminho no banco, sem bucket ou políticas de Storage.
+
+### Validação de concorrência
+
+Use duas sessões autenticadas na mesma conta, em dois dispositivos ou emuladores:
+
+1. Em ambas, carregue o mesmo animal e confirme que os dados estão sincronizados.
+2. Na sessão A, altere um campo do animal e salve.
+3. Sem atualizar a sessão B, altere outro campo do mesmo animal e tente salvar.
+4. A sessão B deve informar que o registro foi alterado em outra sessão. Toque em **Atualizar dados**; a alteração da sessão B não deve sobrescrever a da sessão A.
+5. Confira no app ou no Supabase que a versão mais recente permanece salva.
+
+Também é possível validar o conflito offline: carregue o animal na sessão B, desconecte-a, altere-o, salve uma alteração diferente online na sessão A e reconecte B. A sincronização de B deve detectar o conflito e pedir atualização antes de substituir os dados locais desatualizados.
+
+### Consulta Inteligente
+
+A Consulta Inteligente usa a Edge Function `smart-consultation`. Depois de vincular o projeto à Supabase CLI, configure `GEMINI_API_KEY` em **Project Settings → Edge Functions → Secrets** e publique a função:
+
+```bash
+supabase functions deploy smart-consultation
+```
+
+A função exige uma sessão autenticada, interpreta somente a pergunta com Gemini e consulta os registros usando o token do próprio usuário e as políticas RLS. Os dados do rebanho não são enviados ao Gemini; a resposta é montada a partir dos resultados consultados no Supabase. A pergunta digitada é enviada ao Google Gemini para classificação.
+
+Use somente a chave pública no aplicativo e mantenha RLS ativo. **Não** coloque a chave `service_role` ou a chave privada da Gemini em `.env` do Expo, no código ou no repositório. A chave Gemini deve permanecer nos secrets da Edge Function.
 
 ## Problema
 
@@ -58,10 +99,12 @@ Pequenos e médios pecuaristas responsáveis pelo acompanhamento de um rebanho, 
 
 ## Stack
 
-React Native + Expo SDK 54 com TypeScript, `lucide-react-native` e Inter (`@expo-google-fonts/inter`) para a interface. Firebase Auth + Firestore e LLM: Gemini via Google AI Studio permanecem previstos para etapas futuras.
+React Native + Expo SDK 54 com TypeScript, `lucide-react-native` e Inter (`@expo-google-fonts/inter`) para a interface. Supabase Auth já fornece cadastro e login; animais, pesagens e manejos usam PostgreSQL com RLS. A Consulta Inteligente usa uma Supabase Edge Function e Gemini para classificar perguntas sem enviar registros do rebanho ao modelo.
 
 ## Documentos
 
+- [Tutorial de uso](docs/tutorial-uso.md)
+- [Roteiro de apresentação](docs/roteiro-apresentacao.md)
 - [PRD](docs/prd.md)
 - [Protótipo](docs/prototipo.md)
 - [Decisões de arquitetura](docs/adr/)

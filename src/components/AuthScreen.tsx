@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 
 import { colors, fonts } from '../theme';
+import { getAuthErrorMessage, type RegistrationResult } from '../services/auth';
 import { FormInput } from './FormInput';
 import { ScreenSafeArea as SafeAreaView } from './ScreenSafeArea';
 
@@ -49,7 +50,8 @@ interface AlertState {
 }
 
 interface AuthScreenProps {
-  onSuccess?: () => void;
+  onLogin: (email: string, password: string) => Promise<void>;
+  onRegister: (name: string, email: string, password: string) => Promise<RegistrationResult>;
 }
 
 const INITIAL_REGISTER_FORM: RegisterFormState = {
@@ -64,9 +66,7 @@ const INITIAL_LOGIN_FORM: LoginFormState = {
   password: '',
 };
 
-const LOCAL_EXISTING_EMAIL = 'produtor@fazenda.com.br';
-
-export function AuthScreen({ onSuccess }: AuthScreenProps) {
+export function AuthScreen({ onLogin, onRegister }: AuthScreenProps) {
   const [activeTab, setActiveTab] = useState<AuthTab>('register');
   const [registerForm, setRegisterForm] = useState<RegisterFormState>(INITIAL_REGISTER_FORM);
   const [loginForm, setLoginForm] = useState<LoginFormState>(INITIAL_LOGIN_FORM);
@@ -76,18 +76,9 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
   const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const liveRegisterAlert = useMemo<AlertState | null>(() => {
-    const normalizedEmail = registerForm.email.trim().toLowerCase();
-
-    if (normalizedEmail === LOCAL_EXISTING_EMAIL) {
-      return {
-        kind: 'error',
-        title: 'Aviso de validação',
-        message: 'Este e-mail já está cadastrado no sistema. Faça login ou use outro e-mail.',
-      };
-    }
-
     if (registerForm.confirmPassword && registerForm.password !== registerForm.confirmPassword) {
       return {
         kind: 'warning',
@@ -105,7 +96,7 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
     }
 
     return registerAlert;
-  }, [registerAlert, registerForm.confirmPassword, registerForm.email, registerForm.password]);
+  }, [registerAlert, registerForm.confirmPassword, registerForm.password]);
 
   function changeTab(nextTab: AuthTab) {
     setActiveTab(nextTab);
@@ -124,10 +115,11 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
     setLoginAlert(null);
   }
 
-  function handleRegister() {
+  async function handleRegister() {
     const normalizedEmail = registerForm.email.trim().toLowerCase();
+    const name = registerForm.name.trim();
 
-    if (!registerForm.name.trim() || !normalizedEmail || !registerForm.password || !registerForm.confirmPassword) {
+    if (!name || !normalizedEmail || !registerForm.password || !registerForm.confirmPassword) {
       setRegisterAlert({
         kind: 'warning',
         title: 'Confira os dados',
@@ -136,20 +128,44 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
       return;
     }
 
-    if (normalizedEmail === LOCAL_EXISTING_EMAIL || registerForm.password.length < 8 || registerForm.password !== registerForm.confirmPassword) {
+    if (registerForm.password.length < 8 || registerForm.password !== registerForm.confirmPassword) {
       return;
     }
 
-    setRegisterAlert({
-      kind: 'success',
-      title: 'Conta criada com sucesso',
-      message: 'Seus dados estão prontos para acessar o rebanho.',
-    });
-    onSuccess?.();
+    setIsSubmitting(true);
+    setRegisterAlert(null);
+    try {
+      const result = await onRegister(name, normalizedEmail, registerForm.password);
+      if (result.requiresEmailConfirmation) {
+        setLoginForm({ email: normalizedEmail, password: '' });
+        setLoginAlert({
+          kind: 'success',
+          title: 'Conta criada com sucesso',
+          message: 'Enviamos um link de confirmação. Confirme seu e-mail e depois entre no aplicativo.',
+        });
+        setActiveTab('login');
+        return;
+      }
+
+      setRegisterAlert({
+        kind: 'success',
+        title: 'Conta criada com sucesso',
+        message: 'Seus dados estão prontos para acessar o rebanho.',
+      });
+    } catch (error: unknown) {
+      setRegisterAlert({
+        kind: 'error',
+        title: 'Não foi possível criar a conta',
+        message: getAuthErrorMessage(error, 'register'),
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
-  function handleLogin() {
-    if (!loginForm.email.trim() || !loginForm.password) {
+  async function handleLogin() {
+    const email = loginForm.email.trim().toLowerCase();
+    if (!email || !loginForm.password) {
       setLoginAlert({
         kind: 'error',
         title: 'Acesso não autorizado',
@@ -158,29 +174,19 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
       return;
     }
 
-    setLoginAlert({
-      kind: 'success',
-      title: 'Acesso confirmado',
-      message: 'Tudo certo. Abrindo os dados do seu rebanho.',
-    });
-    onSuccess?.();
-  }
-
-  function testPasswordMismatch() {
-    setRegisterForm((current) => ({
-      ...current,
-      password: 'Manejo2026',
-      confirmPassword: 'Campo2026',
-    }));
-    setRegisterAlert(null);
-  }
-
-  function testExistingEmail() {
-    setRegisterForm((current) => ({
-      ...current,
-      email: LOCAL_EXISTING_EMAIL,
-    }));
-    setRegisterAlert(null);
+    setIsSubmitting(true);
+    setLoginAlert(null);
+    try {
+      await onLogin(email, loginForm.password);
+    } catch (error: unknown) {
+      setLoginAlert({
+        kind: 'error',
+        title: 'Acesso não autorizado',
+        message: getAuthErrorMessage(error, 'login'),
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -209,6 +215,7 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
               <Pressable
                 accessibilityRole="tab"
                 accessibilityState={{ selected: activeTab === 'login' }}
+                disabled={isSubmitting}
                 onPress={() => changeTab('login')}
                 style={({ pressed }) => [styles.tab, activeTab === 'login' && styles.tabActive, pressed && styles.pressed]}
               >
@@ -217,6 +224,7 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
               <Pressable
                 accessibilityRole="tab"
                 accessibilityState={{ selected: activeTab === 'register' }}
+                disabled={isSubmitting}
                 onPress={() => changeTab('register')}
                 style={({ pressed }) => [styles.tab, activeTab === 'register' && styles.tabActive, pressed && styles.pressed]}
               >
@@ -299,17 +307,18 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
                   />
                 </View>
 
-                <PrimaryButton icon={<CheckCircle2 color={colors.white} size={20} />} label="Criar Conta e Acessar" onPress={handleRegister} />
+                <PrimaryButton
+                  disabled={isSubmitting}
+                  icon={<CheckCircle2 color={colors.white} size={20} />}
+                  label={isSubmitting ? 'Criando conta...' : 'Criar Conta e Acessar'}
+                  onPress={handleRegister}
+                />
 
                 <View style={styles.validationCard}>
                   <Text style={styles.cardTitle}>Seus dados, sempre conferidos</Text>
                   <ValidationRule text="E-mails repetidos são bloqueados para proteger sua conta." />
                   <ValidationRule text="A confirmação avisa na hora se as senhas forem diferentes." />
                   <ValidationRule text="A senha precisa ter pelo menos 8 caracteres." />
-                  <View style={styles.testActions}>
-                    <SecondaryButton label="Testar: Senhas Divergentes" onPress={testPasswordMismatch} />
-                    <SecondaryButton label="Testar: E-mail Já Cadastrado" onPress={testExistingEmail} />
-                  </View>
                 </View>
               </View>
             ) : (
@@ -355,12 +364,12 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
                   />
                 </View>
 
-                <PrimaryButton icon={<CheckCircle2 color={colors.white} size={20} />} label="Entrar no RebanhoSmart" onPress={handleLogin} />
-                <SecondaryButton label="Simular Credenciais Inválidas" onPress={() => setLoginAlert({
-                  kind: 'error',
-                  title: 'Acesso não autorizado',
-                  message: 'Acesso não autorizado. Verifique suas credenciais e tente novamente.',
-                })} />
+                <PrimaryButton
+                  disabled={isSubmitting}
+                  icon={<CheckCircle2 color={colors.white} size={20} />}
+                  label={isSubmitting ? 'Entrando...' : 'Entrar no RebanhoSmart'}
+                  onPress={handleLogin}
+                />
               </View>
             )}
 
@@ -406,19 +415,27 @@ function VisibilityButton({ hidden, onPress }: { hidden: boolean; onPress: () =>
   );
 }
 
-function PrimaryButton({ icon, label, onPress }: { icon: React.ReactNode; label: string; onPress: () => void }) {
+function PrimaryButton({
+  disabled = false,
+  icon,
+  label,
+  onPress,
+}: {
+  disabled?: boolean;
+  icon: React.ReactNode;
+  label: string;
+  onPress: () => void;
+}) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryButtonPressed]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryButtonPressed, disabled && styles.buttonDisabled]}
+    >
       {icon}
       <Text style={styles.primaryButtonText}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function SecondaryButton({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
-      <Text style={styles.secondaryButtonText}>{label}</Text>
     </Pressable>
   );
 }
@@ -546,6 +563,9 @@ const styles = StyleSheet.create({
     minHeight: 52,
     paddingHorizontal: 18,
   },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
   primaryButtonPressed: {
     backgroundColor: colors.primaryActive,
     transform: [{ scale: 0.99 }],
@@ -603,23 +623,6 @@ const styles = StyleSheet.create({
   sectionIntro: {
     gap: 4,
   },
-  secondaryButton: {
-    alignItems: 'center',
-    backgroundColor: colors.white,
-    borderColor: colors.border,
-    borderRadius: 9,
-    borderWidth: 1,
-    justifyContent: 'center',
-    minHeight: 52,
-    paddingHorizontal: 12,
-  },
-  secondaryButtonText: {
-    color: colors.primary,
-    fontFamily: fonts.semibold,
-    fontSize: 14,
-    lineHeight: 20,
-    textAlign: 'center',
-  },
   signature: {
     color: colors.muted,
     fontFamily: fonts.medium,
@@ -672,10 +675,6 @@ const styles = StyleSheet.create({
   },
   tabTextActive: {
     color: colors.primary,
-  },
-  testActions: {
-    gap: 10,
-    marginTop: 15,
   },
   title: {
     color: colors.text,

@@ -18,6 +18,7 @@ import {
   Syringe,
   User,
   Users,
+  Wifi,
   X,
 } from 'lucide-react-native';
 import {
@@ -57,12 +58,14 @@ export interface HandlingFormData {
     total: number;
     completed: number;
     pendingTags: string[];
+    pendingAnimalIds?: string[];
   };
 }
 
 interface HandlingRegistrationScreenProps {
   animals: HandlingAnimal[];
   initialAnimalId: string;
+  syncStatus: 'synced' | 'offline' | 'pending';
   onCancel: () => void;
   onConfirmHandlingSave: (formData: HandlingFormData) => Promise<boolean>;
   onReturnToDashboard: () => void;
@@ -86,6 +89,7 @@ const CATEGORIES: CategoryFilter[] = ['Todos', 'Vaca', 'Novilha', 'Bezerra', 'Be
 export function HandlingRegistrationScreen({
   animals,
   initialAnimalId,
+  syncStatus,
   onCancel,
   onConfirmHandlingSave,
   onReturnToDashboard,
@@ -166,6 +170,9 @@ export function HandlingRegistrationScreen({
               total: selectedAnimals.length,
               completed: selectedAnimals.length - pendingTags.length,
               pendingTags,
+              pendingAnimalIds: pendingAnimalIds.filter((animalId) =>
+                targetAnimalIds.includes(animalId),
+              ),
             },
           }
         : {}),
@@ -206,6 +213,7 @@ export function HandlingRegistrationScreen({
         searchTerm={searchTerm}
         selectedIds={targetAnimalIds}
         setSearchTerm={setSearchTerm}
+        syncStatus={syncStatus}
       />
     );
   }
@@ -219,6 +227,7 @@ export function HandlingRegistrationScreen({
         onConfirm={handleConfirm}
         onTogglePending={togglePendingAnimal}
         pendingAnimalIds={pendingAnimalIds}
+        syncStatus={syncStatus}
       />
     );
   }
@@ -230,6 +239,7 @@ export function HandlingRegistrationScreen({
         form={savedForm}
         onReturnToDashboard={onReturnToDashboard}
         onViewHandlingDetails={onViewHandlingDetails}
+        syncStatus={syncStatus}
       />
     );
   }
@@ -239,7 +249,7 @@ export function HandlingRegistrationScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.screen}>
-        <TopBar onBack={goBack} title="Registrar Manejo" />
+        <TopBar onBack={goBack} syncStatus={syncStatus} title="Registrar Manejo" />
         <ScrollView contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Tipo de manejo *</Text>
@@ -388,6 +398,7 @@ function AnimalSelectionStep({
   searchTerm,
   selectedIds,
   setSearchTerm,
+  syncStatus,
 }: {
   animals: HandlingAnimal[];
   category: CategoryFilter;
@@ -399,6 +410,7 @@ function AnimalSelectionStep({
   searchTerm: string;
   selectedIds: string[];
   setSearchTerm: (value: string) => void;
+  syncStatus: 'synced' | 'offline' | 'pending';
 }) {
   const filteredAnimals = useMemo(() => animals.filter((animal) => {
     const matchesCategory = category === 'Todos' || animal.category === category;
@@ -432,7 +444,7 @@ function AnimalSelectionStep({
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.screen}>
-        <TopBar onBack={onBack} title="Seleção de Animais" />
+        <TopBar onBack={onBack} syncStatus={syncStatus} title="Seleção de Animais" />
         <View style={styles.selectionHeader}>
           <View style={styles.selectionSummary}>
             <CheckCircle2 color={colors.success} size={24} />
@@ -532,6 +544,7 @@ function ReviewStep({
   onConfirm,
   onTogglePending,
   pendingAnimalIds,
+  syncStatus,
 }: {
   animals: HandlingAnimal[];
   form: Pick<HandlingFormData, 'type' | 'scope' | 'scheduledDate' | 'status' | 'notes'>;
@@ -539,6 +552,7 @@ function ReviewStep({
   onConfirm: () => void;
   onTogglePending: (id: string) => void;
   pendingAnimalIds: string[];
+  syncStatus: 'synced' | 'offline' | 'pending';
 }) {
   const option = HANDLING_OPTIONS.find((item) => item.type === form.type) || HANDLING_OPTIONS[0];
   const Icon = option.icon;
@@ -552,7 +566,7 @@ function ReviewStep({
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.screen}>
-        <TopBar onBack={onBack} title="Confirmar Manejo" />
+        <TopBar onBack={onBack} syncStatus={syncStatus} title="Confirmar Manejo" />
         <ScrollView contentContainerStyle={styles.reviewContent}>
           <View style={styles.reviewHeading}>
             <Text style={styles.reviewTitle}>Confirmar Manejo</Text>
@@ -618,7 +632,9 @@ function ReviewStep({
               <Text style={styles.ruleDescription}>
                 O sistema cria UMA única atividade de manejo, mantendo a situação individual de cada animal participante.
               </Text>
-              <Text style={styles.offlineText}>Disponível para execução offline</Text>
+              <Text style={styles.offlineText}>
+                Sem internet, o manejo fica salvo no aparelho e aguarda sincronização.
+              </Text>
             </View>
           </View>
         </ScrollView>
@@ -636,11 +652,13 @@ function SuccessStep({
   form,
   onReturnToDashboard,
   onViewHandlingDetails,
+  syncStatus,
 }: {
   animals: HandlingAnimal[];
   form: HandlingFormData;
   onReturnToDashboard: () => void;
   onViewHandlingDetails: () => void;
+  syncStatus: 'synced' | 'offline' | 'pending';
 }) {
   const isScheduled = form.status === 'Agendado';
   const pendingTags = form.executionSummary?.pendingTags || [];
@@ -653,7 +671,7 @@ function SuccessStep({
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.screen}>
-        <TopBar onBack={onReturnToDashboard} title="Confirmação de Registro" />
+        <TopBar onBack={onReturnToDashboard} syncStatus={syncStatus} title="Confirmação de Registro" />
         <ScrollView contentContainerStyle={styles.successContent}>
           <View style={styles.successIcon}><CheckCircle2 color={colors.primary} size={52} strokeWidth={2.3} /></View>
           <Text accessibilityRole="header" style={styles.successTitle}>
@@ -682,7 +700,7 @@ function SuccessStep({
               </View>
               <View style={styles.successCard}>
                 <Text style={styles.successNote}>
-                  O manejo foi salvo no aparelho. {pendingTags.length
+                  O manejo foi salvo. {pendingTags.length
                     ? `Os ${pendingTags.length} animais pendentes continuam com alerta ativo na aba Alertas.`
                     : 'Todos os animais participantes foram concluídos.'}
                 </Text>
@@ -690,8 +708,12 @@ function SuccessStep({
             </>
           )}
           <View style={styles.savedLocally}>
-            <CheckCircle2 color={colors.success} size={18} />
-            <Text style={styles.savedLocallyText}>Registro salvo localmente no aparelho</Text>
+            {syncStatus === 'synced'
+              ? <CheckCircle2 color={colors.success} size={18} />
+              : syncStatus === 'pending'
+                ? <Clock color={colors.warning} size={18} />
+                : <Wifi color="#1E3A8A" size={18} />}
+            <Text style={styles.savedLocallyText}>{getSyncStatusLabel(syncStatus)}</Text>
           </View>
         </ScrollView>
         <View style={styles.footer}>
@@ -703,19 +725,41 @@ function SuccessStep({
   );
 }
 
-function TopBar({ onBack, title }: { onBack: () => void; title: string }) {
+function TopBar({
+  onBack,
+  syncStatus,
+  title,
+}: {
+  onBack: () => void;
+  syncStatus: 'synced' | 'offline' | 'pending';
+  title: string;
+}) {
   return (
     <View style={styles.topBar}>
       <Pressable accessibilityLabel="Voltar" accessibilityRole="button" onPress={onBack} style={styles.backButton}>
         <ArrowLeft color={colors.text} size={24} strokeWidth={2.3} />
       </Pressable>
       <Text accessibilityRole="header" numberOfLines={1} style={styles.topBarTitle}>{title}</Text>
-      <View style={styles.offlineHeader}>
-        <CheckCircle2 color={colors.success} size={16} />
-        <Text style={styles.offlineHeaderText}>Offline</Text>
+      <View style={[styles.offlineHeader, syncStatus !== 'synced' && styles.offlineHeaderPending]}>
+        {syncStatus === 'synced'
+          ? <CheckCircle2 color={colors.success} size={16} />
+          : syncStatus === 'pending'
+            ? <Clock color={colors.warning} size={16} />
+            : <Wifi color="#1E3A8A" size={16} />}
+        <Text style={[
+          styles.offlineHeaderText,
+          syncStatus !== 'synced' && styles.offlineHeaderPendingText,
+        ]}>
+          {getSyncStatusLabel(syncStatus)}
+        </Text>
       </View>
     </View>
   );
+}
+
+function getSyncStatusLabel(status: 'synced' | 'offline' | 'pending'): string {
+  if (status === 'pending') return 'Pendente de sincronização';
+  return status === 'offline' ? 'Disponível offline' : 'Sincronizado';
 }
 
 function HandlingTypeButton({
@@ -932,8 +976,10 @@ const styles = StyleSheet.create({
   },
   backButton: { alignItems: 'center', height: 48, justifyContent: 'center', width: 48 },
   topBarTitle: { color: colors.text, flex: 1, fontFamily: fonts.bold, fontSize: 18, lineHeight: 25, textAlign: 'center' },
-  offlineHeader: { alignItems: 'center', flexDirection: 'row', gap: 4, justifyContent: 'flex-end', minWidth: 65 },
+  offlineHeader: { alignItems: 'center', flexDirection: 'row', gap: 4, justifyContent: 'flex-end', maxWidth: 165, minWidth: 65 },
+  offlineHeaderPending: { flexShrink: 1 },
   offlineHeaderText: { color: colors.success, fontFamily: fonts.semibold, fontSize: 16 },
+  offlineHeaderPendingText: { color: colors.warning, flexShrink: 1, fontSize: 12 },
   formContent: { gap: 10, padding: 18, paddingBottom: 24 },
   sectionHeader: { gap: 2 },
   sectionTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 18, lineHeight: 25 },

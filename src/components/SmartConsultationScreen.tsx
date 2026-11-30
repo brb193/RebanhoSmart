@@ -28,6 +28,7 @@ import {
 } from 'react-native';
 
 import { colors, fonts } from '../theme';
+import type { ConsultationResponse } from '../services/consultation';
 import { BottomNavigation, type AppTabIndex } from './BottomNavigation';
 import { ScreenSafeArea as SafeAreaView } from './ScreenSafeArea';
 
@@ -46,6 +47,7 @@ export interface MessageItem {
 
 interface SmartConsultationScreenProps {
   alertCount: number;
+  onAskQuestion: (question: string) => Promise<ConsultationResponse>;
   onTabChange: (tabIndex: AppTabIndex) => void;
 }
 
@@ -84,106 +86,74 @@ const SUGGESTED_TOPICS = [
   },
 ];
 
-const MOCK_AI_RESPONSES: Record<string, Omit<MessageItem, 'id'>> = {
-  vacinas: {
-    sender: 'assistant',
-    text: 'Identifiquei 3 animais com vacinação contra Febre Aftosa em atraso no seu rebanho:',
-    timestamp: 'Agora',
-    relatedAnimals: [
-      { tagNumber: '#024', name: 'Mimosa', category: 'Vaca • Holandesa', detail: 'Atrasada há 5 dias' },
-      { tagNumber: '#031', name: 'Estrela', category: 'Vaca • Jersey', detail: 'Atrasada há 3 dias' },
-      { tagNumber: '#044', name: 'Aurora', category: 'Novilha • Girolando', detail: 'Atrasada há 1 dia' },
-    ],
-  },
-  partos: {
-    sender: 'assistant',
-    text: 'Há 1 previsão de parto registrada para os próximos dias:',
-    timestamp: 'Agora',
-    relatedAnimals: [
-      { tagNumber: '#024', name: 'Mimosa', category: 'Vaca • Holandesa', detail: 'Previsão de parto em 7 dias (30/09/2026)' },
-    ],
-  },
-  peso: {
-    sender: 'assistant',
-    text: 'Com base nas últimas pesagens cadastradas no sistema, os animais com maior evolução foram:',
-    timestamp: 'Agora',
-    relatedAnimals: [
-      { tagNumber: '#018', name: 'Campeão', category: 'Touro • Nelore', detail: 'Última pesagem: 710 kg (+25 kg em relação ao registro anterior)' },
-      { tagNumber: '#035', name: 'Trovão', category: 'Bezerro • Nelore', detail: 'Última pesagem: 185 kg (+18 kg)' },
-    ],
-  },
-  manejos: {
-    sender: 'assistant',
-    text: 'Há 2 manejos pendentes registrados para esta semana:',
-    timestamp: 'Agora',
-    relatedAnimals: [
-      { tagNumber: '#024', name: 'Mimosa', category: 'Vaca • Holandesa', detail: 'Vacinação Febre Aftosa · 25/09/2026' },
-      { tagNumber: '#031', name: 'Estrela', category: 'Vaca • Jersey', detail: 'Vermifugação · 27/09/2026' },
-    ],
-  },
-};
-
-export function SmartConsultationScreen({ alertCount, onTabChange }: SmartConsultationScreenProps) {
+export function SmartConsultationScreen({
+  alertCount,
+  onAskQuestion,
+  onTabChange,
+}: SmartConsultationScreenProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [isOffline, setIsOffline] = useState(false);
+  const [isUnavailable, setIsUnavailable] = useState(false);
+  const [failedQuery, setFailedQuery] = useState<string | null>(null);
   const [queryHistory, setQueryHistory] = useState<MessageItem[]>([]);
   const [areSuggestionsExpanded, setAreSuggestionsExpanded] = useState(true);
   const scrollRef = useRef<ScrollView>(null);
-  const responseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollToEnd({ animated: true });
-  }, [queryHistory, isLoading, isOffline]);
+  }, [queryHistory, isLoading, isUnavailable]);
 
-  useEffect(() => () => {
-    if (responseTimerRef.current) clearTimeout(responseTimerRef.current);
-  }, []);
-
-  function onSendQuery(query: string) {
+  async function onSendQuery(query: string, isRetry = false) {
     const trimmedQuery = query.trim();
-    if (!trimmedQuery || isLoading || isOffline) return;
+    if (!trimmedQuery || isLoading || (isUnavailable && !isRetry)) return;
 
     Keyboard.dismiss();
-    setSearchQuery('');
-    setAreSuggestionsExpanded(false);
-    setQueryHistory((current) => [
-      ...current,
-      {
-        id: `user-${Date.now()}`,
-        sender: 'user',
-        text: trimmedQuery,
-        timestamp: 'Agora',
-      },
-    ]);
-    setIsLoading(true);
-
-    responseTimerRef.current = setTimeout(() => {
-      const assistantResponse = getMockResponse(trimmedQuery);
+    setSearchQuery(isRetry ? searchQuery : '');
+    if (!isRetry) {
+      setAreSuggestionsExpanded(false);
       setQueryHistory((current) => [
         ...current,
-        { ...assistantResponse, id: `assistant-${Date.now()}` },
+        {
+          id: `user-${Date.now()}`,
+          sender: 'user',
+          text: trimmedQuery,
+          timestamp: 'Agora',
+        },
       ]);
-      setIsLoading(false);
-      responseTimerRef.current = null;
-    }, 700);
-  }
+    }
+    setIsLoading(true);
+    setIsUnavailable(false);
 
-  function onSelectQuickChip(chipText: string) {
-    if (isOffline || isLoading) return;
-    setSearchQuery(chipText);
-  }
-
-  function onToggleConnection(status: boolean) {
-    setIsOffline(status);
-    if (status && responseTimerRef.current) {
-      clearTimeout(responseTimerRef.current);
-      responseTimerRef.current = null;
+    try {
+      const response = await onAskQuestion(trimmedQuery);
+      setQueryHistory((current) => [
+        ...current,
+        {
+          ...response,
+          id: `assistant-${Date.now()}`,
+          sender: 'assistant',
+          timestamp: 'Agora',
+        },
+      ]);
+      setFailedQuery(null);
+    } catch {
+      setFailedQuery(trimmedQuery);
+      setIsUnavailable(true);
+    } finally {
       setIsLoading(false);
     }
   }
 
-  const canSend = searchQuery.trim().length > 0 && !isLoading && !isOffline;
+  function onSelectQuickChip(chipText: string) {
+    if (isUnavailable || isLoading) return;
+    setSearchQuery(chipText);
+  }
+
+  function retryFailedQuery() {
+    if (failedQuery) void onSendQuery(failedQuery, true);
+  }
+
+  const canSend = searchQuery.trim().length > 0 && !isLoading && !isUnavailable;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -195,17 +165,17 @@ export function SmartConsultationScreen({ alertCount, onTabChange }: SmartConsul
           <Text accessibilityRole="header" numberOfLines={1} style={styles.topBarTitle}>
             Consulta Inteligente
           </Text>
-          <Pressable
-            accessibilityLabel={isOffline ? 'Conexão offline. Toque para testar online' : 'Serviço ativo. Toque para testar offline'}
-            accessibilityRole="button"
-            onPress={() => onToggleConnection(!isOffline)}
-            style={[styles.connectionBadge, isOffline && styles.connectionBadgeOffline]}
+          <View
+            accessibilityLabel={isUnavailable ? 'Consulta indisponível' : 'Consulta via internet'}
+            style={[styles.connectionBadge, isUnavailable && styles.connectionBadgeOffline]}
           >
-            {isOffline ? <WifiOff color={colors.warning} size={16} /> : <Wifi color={colors.success} size={16} />}
-            <Text style={[styles.connectionText, isOffline && styles.connectionTextOffline]}>
-              {isOffline ? 'Offline' : 'Serviço ativo'}
+            {isUnavailable
+              ? <WifiOff color={colors.warning} size={16} />
+              : <Wifi color={colors.success} size={16} />}
+            <Text style={[styles.connectionText, isUnavailable && styles.connectionTextOffline]}>
+              {isUnavailable ? 'Indisponível' : 'Via internet'}
             </Text>
-          </Pressable>
+          </View>
         </View>
 
         <View style={styles.scopeBanner}>
@@ -221,11 +191,11 @@ export function SmartConsultationScreen({ alertCount, onTabChange }: SmartConsul
           ref={scrollRef}
           showsVerticalScrollIndicator={false}
         >
-          {isOffline ? (
-            <OfflineCard onSeeAnimals={() => onTabChange(1)} onRetry={() => onToggleConnection(false)} />
+          {isUnavailable ? (
+            <OfflineCard onSeeAnimals={() => onTabChange(1)} onRetry={retryFailedQuery} />
           ) : null}
 
-          {!isOffline ? (
+          {!isUnavailable ? (
             <SuggestedQuestions
               disabled={isLoading}
               expanded={areSuggestionsExpanded}
@@ -253,7 +223,7 @@ export function SmartConsultationScreen({ alertCount, onTabChange }: SmartConsul
             <Search color={colors.muted} size={20} />
             <TextInput
               accessibilityLabel="Pergunte sobre seu rebanho"
-              editable={!isOffline && !isLoading}
+              editable={!isUnavailable && !isLoading}
               onChangeText={setSearchQuery}
               onSubmitEditing={() => onSendQuery(searchQuery)}
               placeholder="Pergunte sobre seu rebanho..."
@@ -272,27 +242,15 @@ export function SmartConsultationScreen({ alertCount, onTabChange }: SmartConsul
               <Send color={colors.white} size={20} strokeWidth={2.4} />
             </Pressable>
           </View>
-          <Text style={styles.consultOnlyNote}>Respostas informativas com base nos registros do rebanho.</Text>
+          <Text style={styles.consultOnlyNote}>
+            Sua pergunta é enviada ao Gemini para interpretação; os registros do rebanho não são enviados à IA.
+          </Text>
         </View>
 
         <BottomNavigation activeTab={3} alertCount={alertCount} onTabChange={onTabChange} />
       </View>
     </SafeAreaView>
   );
-}
-
-function getMockResponse(query: string): Omit<MessageItem, 'id'> {
-  const normalized = query.toLocaleLowerCase('pt-BR');
-  if (normalized.includes('vacina') || normalized.includes('aftosa')) return MOCK_AI_RESPONSES.vacinas;
-  if (normalized.includes('parto') || normalized.includes('parir')) return MOCK_AI_RESPONSES.partos;
-  if (normalized.includes('peso') || normalized.includes('ganho')) return MOCK_AI_RESPONSES.peso;
-  if (normalized.includes('manejo') || normalized.includes('pendente')) return MOCK_AI_RESPONSES.manejos;
-
-  return {
-    sender: 'assistant',
-    text: 'Não encontrei uma resposta pronta para essa pergunta nos registros de demonstração. Tente consultar vacinações, partos, pesagens ou manejos pendentes.',
-    timestamp: 'Agora',
-  };
 }
 
 function SuggestedQuestions({
@@ -385,12 +343,12 @@ function OfflineCard({ onRetry, onSeeAnimals }: { onRetry: () => void; onSeeAnim
       </View>
       <Text accessibilityRole="header" style={styles.offlineTitle}>Consulta Inteligente indisponível no momento.</Text>
       <Text style={styles.offlineMessage}>
-        Você ainda pode consultar animais, manejos, pesagens e alertas normalmente no aparelho.
+        Esta consulta precisa de conexão à internet. Tente novamente quando o serviço estiver disponível.
       </Text>
       <View style={styles.offlineActions}>
         <Pressable accessibilityRole="button" onPress={onSeeAnimals} style={styles.secondaryButton}>
           <PawPrint color={colors.muted} size={18} />
-          <Text style={styles.secondaryButtonText}>Ver Animais Offline</Text>
+          <Text style={styles.secondaryButtonText}>Voltar aos animais</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retryButton}>
           <RefreshCw color={colors.warning} size={18} />
@@ -419,8 +377,8 @@ function MessageBubble({ message }: { message: MessageItem }) {
         <Text style={styles.answerTimestamp}>{message.timestamp}</Text>
       </View>
       <Text style={styles.answerText}>{message.text}</Text>
-      {message.relatedAnimals?.map((animal) => (
-        <View key={`${animal.tagNumber}-${animal.detail}`} style={styles.relatedAnimal}>
+      {message.relatedAnimals?.map((animal, index) => (
+        <View key={`${message.id}-${index}`} style={styles.relatedAnimal}>
           <View style={styles.animalHeading}>
             <Text style={styles.animalTag}>{animal.tagNumber}</Text>
             {animal.name ? <Text style={styles.animalName}>{animal.name}</Text> : null}

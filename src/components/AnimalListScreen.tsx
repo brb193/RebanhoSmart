@@ -23,7 +23,7 @@ import { ListLoadState, type ListLoadStatus } from './ListLoadState';
 import { ScreenSafeArea as SafeAreaView } from './ScreenSafeArea';
 
 type AnimalCategory = 'Todos' | 'Vacas' | 'Novilhas' | 'Bezerros' | 'Garrotes' | 'Touros';
-type SanitaryStatus = 'Em dia' | 'Vacina atrasada' | 'Vermífugo pend.';
+type SanitaryStatus = 'Em dia' | 'Vacina atrasada' | 'Vermífugo pend.' | 'Sem histórico';
 
 export interface Animal {
   id: string;
@@ -139,8 +139,8 @@ export function AnimalListScreen({
             <Text style={styles.title}>Animais ({animals.length})</Text>
             <Text style={styles.subtitle}>
               {searchTerm || selectedCategory !== 'Todos'
-                ? `${filteredAnimals.length} encontrados • Plantel cadastrado no aparelho`
-                : 'Plantel ativo cadastrado no aparelho.'}
+                ? `${filteredAnimals.length} encontrados • Animais cadastrados na sua conta`
+                : 'Animais cadastrados na sua conta.'}
             </Text>
           </View>
           <Pressable 
@@ -260,6 +260,7 @@ function AnimalCard({ animal, onPress }: { animal: Animal; onPress: () => void }
     'Em dia': { bg: '#DCFCE7', text: '#166534' },
     'Vacina atrasada': { bg: '#FEE2E2', text: '#991B1B' },
     'Vermífugo pend.': { bg: '#FFEDD5', text: '#C2410C' },
+    'Sem histórico': { bg: '#F1F5F9', text: '#475569' },
   };
 
   const currentStatus = statusStyles[animal.status];

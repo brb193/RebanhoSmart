@@ -1,22 +1,8 @@
-import { ComponentProps } from 'react';
-import { Platform, SafeAreaView as NativeSafeAreaView, StatusBar, StyleSheet } from 'react-native';
+import type { ComponentProps } from 'react';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-type ScreenSafeAreaProps = ComponentProps<typeof NativeSafeAreaView>;
+type ScreenSafeAreaProps = ComponentProps<typeof SafeAreaView>;
 
-export function ScreenSafeArea({ style, ...props }: ScreenSafeAreaProps) {
-  return (
-    <NativeSafeAreaView
-      {...props}
-      style={[
-        style,
-        Platform.OS === 'android' && styles.androidStatusBarInset,
-      ]}
-    />
-  );
+export function ScreenSafeArea(props: ScreenSafeAreaProps) {
+  return <SafeAreaView {...props} />;
 }
-
-const styles = StyleSheet.create({
-  androidStatusBarInset: {
-    paddingTop: StatusBar.currentHeight ?? 0,
-  },
-});

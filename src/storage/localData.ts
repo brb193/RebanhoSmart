@@ -5,7 +5,7 @@ import { MOCK_ANIMALS, type Animal } from '../components/AnimalListScreen';
 import type { AnimalProfile } from '../components/AnimalProfileScreen';
 import type { HandlingFormData } from '../components/HandlingRegistrationScreen';
 
-const STORAGE_KEY = 'rebanho-smart.local-data.v1';
+const STORAGE_KEY_PREFIX = 'rebanho-smart.local-data.v1';
 
 export interface LocalAppData {
   alerts: AlertItem[];
@@ -14,12 +14,13 @@ export interface LocalAppData {
   profiles: Record<string, AnimalProfile>;
 }
 
-export async function loadLocalAppData(): Promise<LocalAppData> {
-  const savedData = await AsyncStorage.getItem(STORAGE_KEY);
+export async function loadLocalAppData(userId: string): Promise<LocalAppData> {
+  const storageKey = getStorageKey(userId);
+  const savedData = await AsyncStorage.getItem(storageKey);
 
   if (savedData === null) {
     const initialData = createInitialLocalAppData();
-    await saveLocalAppData(initialData);
+    await saveLocalAppData(userId, initialData);
     return initialData;
   }
 
@@ -31,8 +32,13 @@ export async function loadLocalAppData(): Promise<LocalAppData> {
   return parsedData;
 }
 
-export async function saveLocalAppData(data: LocalAppData): Promise<void> {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+export async function saveLocalAppData(userId: string, data: LocalAppData): Promise<void> {
+  await AsyncStorage.setItem(getStorageKey(userId), JSON.stringify(data));
+}
+
+function getStorageKey(userId: string): string {
+  if (!userId) throw new Error('Não é possível acessar os dados locais sem um usuário autenticado.');
+  return `${STORAGE_KEY_PREFIX}.${userId}`;
 }
 
 function isLocalAppData(value: unknown): value is LocalAppData {

@@ -12,6 +12,7 @@ import {
   Syringe,
   Tag,
   Trash2,
+  Wifi,
   X,
 } from 'lucide-react-native';
 import {
@@ -63,6 +64,7 @@ export interface AnimalProfile {
 
 interface AnimalProfileScreenProps {
   animal: AnimalProfile;
+  syncStatus: 'synced' | 'offline' | 'pending';
   onBack: () => void;
   onDeleteConfirm: (tagNumber: string) => Promise<boolean>;
   onEdit: (tagNumber: string) => void;
@@ -81,6 +83,7 @@ const HISTORY_ICONS = {
 
 export function AnimalProfileScreen({
   animal,
+  syncStatus,
   onBack,
   onDeleteConfirm,
   onEdit,
@@ -203,8 +206,12 @@ export function AnimalProfileScreen({
                 </View>
               </View>
               <View style={styles.offlineBadge}>
-                <CheckCircle2 color={colors.success} size={16} strokeWidth={2.4} />
-                <Text style={styles.offlineBadgeText}>Disponível offline</Text>
+                {syncStatus === 'synced'
+                  ? <CheckCircle2 color={colors.success} size={16} strokeWidth={2.4} />
+                  : syncStatus === 'pending'
+                    ? <Clock color={colors.warning} size={16} strokeWidth={2.4} />
+                    : <Wifi color="#1E3A8A" size={16} strokeWidth={2.4} />}
+                <Text style={styles.offlineBadgeText}>{getSyncStatusLabel(syncStatus)}</Text>
               </View>
             </View>
           </View>
@@ -314,6 +321,11 @@ export function AnimalProfileScreen({
       </View>
     </SafeAreaView>
   );
+}
+
+function getSyncStatusLabel(status: 'synced' | 'offline' | 'pending'): string {
+  if (status === 'pending') return 'Pendente de sincronização';
+  return status === 'offline' ? 'Disponível offline' : 'Sincronizado';
 }
 
 function SectionTitle({ icon: Icon, title }: { icon: typeof Tag; title: string }) {
