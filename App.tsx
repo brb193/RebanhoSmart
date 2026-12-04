@@ -3,7 +3,14 @@ import { StatusBar } from 'expo-status-bar';
 import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
 import { useEffect, useRef, useState } from 'react';
-import * as Notifications from 'expo-notifications';
+// Import only local notification APIs; the package root also initializes remote push registration.
+import {
+  addNotificationResponseReceivedListener,
+  clearLastNotificationResponseAsync,
+  getLastNotificationResponseAsync,
+} from 'expo-notifications/build/NotificationsEmitter';
+import { setNotificationHandler } from 'expo-notifications/build/NotificationsHandler';
+import type { NotificationResponse } from 'expo-notifications/build/Notifications.types';
 import {
   ActivityIndicator,
   Alert,
@@ -89,7 +96,7 @@ import { colors } from './src/theme';
 
 type AppScreen = 'auth' | 'dashboard' | 'animals' | 'animal-registration' | 'animal-profile' | 'handling-registration' | 'smart-consultation' | 'alerts' | 'system-state-catalog';
 
-Notifications.setNotificationHandler({
+setNotificationHandler({
   handleNotification: async () => ({
     shouldPlaySound: false,
     shouldSetBadge: false,
@@ -114,20 +121,25 @@ async function loadRemoteAppData(userId: string): Promise<{
 function getSafeLoadErrorDiagnostic(error: unknown): string {
   if (!error || typeof error !== 'object') return 'Erro sem detalhes disponíveis.';
 
+  if (isNetworkUnavailable(error)) {
+    return 'Sem acesso ao Supabase: falha de rede ou DNS. A fila local foi mantida.';
+  }
+
   const value = error as Record<string, unknown>;
   const name = typeof value.name === 'string' ? value.name : 'Erro desconhecido';
   const status = typeof value.status === 'number' ? value.status : null;
-  const code = typeof value.code === 'string' && /^[A-Z0-9]{5}$/.test(value.code)
+  const code = typeof value.code === 'string' && /^(?:[A-Z0-9]{5}|PGRST\d{3})$/.test(value.code)
     ? value.code
     : null;
 
   if (status === 0) return 'Falha de transporte Supabase (sem resposta HTTP).';
   if (status !== null) return `Falha HTTP ${status}${code ? ` (código ${code})` : ''}.`;
+  if (code) return `Falha ao carregar dados (código ${code}).`;
   if (error instanceof Error) {
     if (
       error.message === 'Falha de transporte ao consultar pesagens. O app não recebeu uma resposta HTTP válida.'
       || /^Resposta inválida ao consultar pesagens: esperado array, recebido (?:null|objeto com \d+ campos|string|number|boolean|undefined) \(HTTP \d{3}\)\.$/.test(error.message)
-      || /^Falha HTTP \d{3} ao consultar pesagens(?: \(código [A-Z0-9]{5}\))?\.$/.test(error.message)
+      || /^Falha HTTP \d{3} ao consultar pesagens(?: \(código (?:[A-Z0-9]{5}|PGRST\d{3})\))?\.$/.test(error.message)
     ) {
       return error.message;
     }
@@ -198,7 +210,9 @@ function AppContent() {
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   const offlineWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const offlineSyncInProgressRef = useRef(false);
+  const refreshRequestedDuringSyncRef = useRef(false);
   const syncConflictRef = useRef<ConcurrencyConflictError | null>(null);
+  const [syncErrorDiagnostic, setSyncErrorDiagnostic] = useState<string | null>(null);
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null);
   const [notificationPermissionStatus, setNotificationPermissionStatus] =
     useState<NotificationPermissionStatus>('undetermined');
@@ -216,6 +230,7 @@ function AppContent() {
   function updateAuthSession(session: Session | null) {
     if (activeUserIdRef.current !== (session?.user.id ?? null)) {
       setSyncError(false);
+      setSyncErrorDiagnostic(null);
       setSyncConflict(null);
       syncConflictRef.current = null;
     }
@@ -254,7 +269,7 @@ function AppContent() {
   useEffect(() => {
     let active = true;
 
-    function handleNotificationResponse(response: Notifications.NotificationResponse) {
+    function handleNotificationResponse(response: NotificationResponse) {
       const responseId = response.notification.request.identifier;
       if (lastNotificationResponseIdRef.current === responseId) return;
       lastNotificationResponseIdRef.current = responseId;
@@ -265,15 +280,15 @@ function AppContent() {
         setNotificationResponseVersion((current) => current + 1);
       }
 
-      void Notifications.clearLastNotificationResponseAsync().catch((error: unknown) => {
+      void clearLastNotificationResponseAsync().catch((error: unknown) => {
         console.warn('Não foi possível limpar a resposta da notificação.', error);
       });
     }
 
-    const subscription = Notifications.addNotificationResponseReceivedListener(
+    const subscription = addNotificationResponseReceivedListener(
       handleNotificationResponse,
     );
-    void Notifications.getLastNotificationResponseAsync()
+    void getLastNotificationResponseAsync()
       .then((response) => {
         if (active && response) handleNotificationResponse(response);
       })
@@ -331,21 +346,26 @@ function AppContent() {
       ...current,
       operations: [...current.operations, operation],
     }));
-    if (saved && networkConnectedRef.current === true && !offlineSyncInProgressRef.current) {
-      void refreshRemoteData(userId);
+    if (saved && networkConnectedRef.current === true) {
+      if (offlineSyncInProgressRef.current) {
+        refreshRequestedDuringSyncRef.current = true;
+      } else {
+        void refreshRemoteData(userId);
+      }
     }
     return saved;
   }
 
   async function refreshRemoteData(userId: string): Promise<boolean> {
-    if (
-      offlineSyncInProgressRef.current
-      || syncConflictRef.current
-      || activeUserIdRef.current !== userId
-    ) return false;
+    if (activeUserIdRef.current !== userId || syncConflictRef.current) return false;
+    if (offlineSyncInProgressRef.current) {
+      refreshRequestedDuringSyncRef.current = true;
+      return false;
+    }
     const initialStore = offlineStoreRef.current;
     if (!initialStore) return false;
 
+    refreshRequestedDuringSyncRef.current = false;
     offlineSyncInProgressRef.current = true;
     let completed = false;
     const initialOperationIds = new Set(initialStore.operations.map((operation) => operation.id));
@@ -381,18 +401,21 @@ function AppContent() {
 
       setLoadError(false);
       setSyncError(false);
+      setSyncErrorDiagnostic(null);
       setSyncConflict(null);
       setListLoadStatus('ready');
       completed = true;
       return true;
     } catch (error: unknown) {
-      console.warn('Não foi possível sincronizar os dados do Supabase.', getSafeLoadErrorDiagnostic(error));
+      const diagnostic = getSafeLoadErrorDiagnostic(error);
+      console.warn('Não foi possível sincronizar os dados do Supabase.', diagnostic);
       if (activeUserIdRef.current !== userId) return false;
       const currentStore = offlineStoreRef.current;
       const canUseCachedData = Boolean(
         currentStore && (currentStore.hasRemoteSnapshot || currentStore.operations.length > 0),
       );
       setSyncError(Boolean(currentStore?.operations.length));
+      setSyncErrorDiagnostic(diagnostic);
       setLoadError(!canUseCachedData);
       setListLoadStatus(canUseCachedData ? 'ready' : 'error');
       if (error instanceof ConcurrencyConflictError && error.operationId) {
@@ -411,11 +434,12 @@ function AppContent() {
     } finally {
       offlineSyncInProgressRef.current = false;
       if (
-        completed
+        ((completed && (offlineStoreRef.current?.operations.length ?? 0) > 0)
+          || refreshRequestedDuringSyncRef.current)
         && networkConnectedRef.current === true
         && activeUserIdRef.current === userId
-        && (offlineStoreRef.current?.operations.length ?? 0) > 0
       ) {
+        refreshRequestedDuringSyncRef.current = false;
         setTimeout(() => void refreshRemoteData(userId), 0);
       }
     }
@@ -436,6 +460,7 @@ function AppContent() {
     syncConflictRef.current = null;
     setSyncConflict(null);
     setSyncError(false);
+    setSyncErrorDiagnostic(null);
     const refreshed = await refreshRemoteData(userId);
     if (refreshed && screen === 'animal-registration' && conflict.recordType === 'animal') {
       setEditingAnimal(undefined);
@@ -519,18 +544,29 @@ function AppContent() {
       if (connected && userId) void refreshRemoteData(userId);
     }
 
+    function refreshNetworkState() {
+      void Network.getNetworkStateAsync()
+        .then((state) => {
+          if (active) handleNetworkState(state);
+        })
+        .catch((error: unknown) => {
+          console.warn(
+            'Não foi possível verificar a conexão de rede.',
+            getSafeLoadErrorDiagnostic(error),
+          );
+        });
+    }
+
     const subscription = Network.addNetworkStateListener(handleNetworkState);
-    Network.getNetworkStateAsync()
-      .then((state) => {
-        if (active) handleNetworkState(state);
-      })
-      .catch((error: unknown) => {
-        console.warn('Não foi possível verificar a conexão de rede.', getSafeLoadErrorDiagnostic(error));
-      });
+    const appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshNetworkState();
+    });
+    refreshNetworkState();
 
     return () => {
       active = false;
       subscription.remove();
+      appStateSubscription.remove();
     };
   }, [authSession?.user.id]);
 
@@ -1329,6 +1365,7 @@ function AppContent() {
           handlingAlertsAvailable={handlingAlertsAvailable}
           syncStatus={syncStatus}
           syncError={syncError}
+          syncErrorDiagnostic={syncErrorDiagnostic}
           syncConflict={syncConflict !== null}
           onRetrySync={() => {
             const userId = authSession?.user.id;

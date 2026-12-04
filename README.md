@@ -33,21 +33,31 @@ Com um emulador Android já aberto, também é possível iniciar diretamente com
 npm run android
 ```
 
+Se o terminal informar `could not connect to TCP port 5554`, o Android Emulator não está atendendo na porta local esperada. Inicie um dispositivo virtual em **Android Studio → Device Manager** e confirme que ele aparece como `device` em `adb devices -l`. Esse erro é do emulador/ADB, não do Supabase. Se não houver um AVD configurado, crie um no Device Manager ou teste pelo Expo Go em um celular.
+
+Para compilar e executar a development build Android do projeto (em vez do Expo Go), com o emulador aberto, use:
+
+```bash
+npm run android:dev
+```
+
+Depois da primeira compilação, inicie o bundler para essa build com `npm run start:dev`. A build local exige Android Studio/Android SDK configurados. No Windows, mantenha o projeto em um caminho sem acentos (por exemplo, `C:\src\RebanhoSmart`): o NDK não consegue compilar corretamente arquivos nativos quando o caminho contém caracteres como “á”. Ao mover o projeto, configure novamente o `.env` local sem compartilhá-lo. A development build permite testar o app nativo; se o app passar a usar push remoto, use essa build em vez do Expo Go.
+
 No iOS, é necessário macOS com Xcode. Abra o projeto no Expo Go ou use `npm run ios` com o simulador configurado.
 
 O projeto é direcionado a dispositivos móveis; a execução web não está configurada nesta etapa.
 
 ### Dados locais
 
-O app mantém um cache remoto e uma fila de alterações separados por conta. Após pelo menos um carregamento bem-sucedido, animais, pesagens, manejos e alertas podem ser consultados sem conexão. Cadastros, edições e exclusões de animais, pesagens e manejos feitos sem rede — ou durante uma falha de transporte — ficam no aparelho como **Pendente de sincronização** e são enviados automaticamente quando a conexão retorna. O status geral informa **Sincronizado**, **Disponível offline** ou **Pendente de sincronização**.
+O app mantém um cache remoto e uma fila de alterações separados pelo ID da conta Supabase. Após pelo menos um carregamento bem-sucedido, animais, pesagens, manejos e alertas podem ser consultados sem conexão. Cadastros, edições e exclusões de animais, pesagens e manejos feitos sem rede — ou durante uma falha de transporte — ficam no aparelho como **Pendente de sincronização** e são enviados quando a conexão retorna ou quando o app volta ao primeiro plano com internet. O status geral informa **Sincronizado**, **Disponível offline** ou **Pendente de sincronização**. O primeiro login precisa de internet; sem conexão, é possível continuar usando uma sessão previamente autenticada e os dados já carregados. Contas diferentes têm caches separados.
 
-O primeiro login e o primeiro carregamento do rebanho exigem internet. A Consulta Inteligente também exige conexão. Dados demonstrativos e históricos locais legados são preservados em armazenamento separado; não aparecem como animais reais e nunca são enviados ao Supabase. Fotos continuam apenas no aparelho. Limpar os dados do aplicativo ou reinstalar o Expo Go remove o cache e as alterações ainda pendentes; dados já sincronizados permanecem no Supabase.
+O primeiro carregamento remoto do rebanho exige internet. A Consulta Inteligente também exige conexão. Dados demonstrativos e históricos locais legados são preservados em armazenamento separado; não aparecem como animais reais e nunca são enviados ao Supabase. Fotos continuam apenas no aparelho. Limpar os dados do aplicativo ou reinstalar o Expo Go remove o cache e as alterações ainda pendentes; dados já sincronizados permanecem no Supabase.
 
 ### Notificações de manejos
 
 Na aba **Alertas**, toque em **Ativar notificações** e conceda a permissão do sistema. O app agenda uma notificação local às 9h da data prevista de cada manejo pendente; manejos que já estiverem atrasados ao ativar ou atualizar os lembretes geram um único aviso imediato, sem repetição diária. Ao tocar no aviso, o app abre somente o manejo correspondente. Se a permissão for negada, os alertas continuam disponíveis normalmente dentro do app.
 
-As notificações são locais e não dependem de serviço remoto; podem ser testadas no Expo Go em Android. Para testar, crie um manejo pendente para uma data próxima, habilite as notificações e confirme o aviso às 9h no dia previsto. Para testar um manejo atrasado, habilite a permissão com um manejo cuja data já passou; deve aparecer um aviso imediato apenas uma vez. Toque nele e confira se o detalhe do manejo correto é aberto. Conclua um manejo pendente e confirme que seu lembrete agendado é cancelado.
+As notificações implementadas são locais e não dependem de serviço remoto; o app não solicita token nem envia push remoto. Os lembretes locais podem ser testados no Expo Go em Android. O app importa somente as APIs locais do módulo para não inicializar o registro de push remoto, que não é suportado pelo Expo Go. Após atualizar o código, reinicie o Expo com `npx expo start --go --clear` para remover o bundle antigo. Conceda a permissão do sistema e confira também as configurações de notificação do app no Android. Para testar, crie um manejo pendente para uma data próxima, habilite as notificações e confirme o aviso às 9h no dia previsto. Para testar um manejo atrasado, habilite a permissão com um manejo cuja data já passou; deve aparecer um aviso imediato apenas uma vez. Toque nele e confira se o detalhe do manejo correto é aberto. Conclua um manejo pendente e confirme que seu lembrete agendado é cancelado. Caso o projeto passe a usar push remoto, será necessário executá-lo em uma development build, não no Expo Go.
 
 ### Preparação do Supabase
 
@@ -109,3 +119,9 @@ React Native + Expo SDK 54 com TypeScript, `lucide-react-native` e Inter (`@expo
 - [Protótipo](docs/prototipo.md)
 - [Decisões de arquitetura](docs/adr/)
 - [Diário de bordo de IA](docs/diario-ia.md)
+
+## Uso na apresentação
+
+O mesmo projeto pode ser utilizado integralmente na apresentação, desde que o Expo Go ou o emulador esteja configurado com o Supabase do grupo. Prepare previamente uma conta e dados demonstrativos, mantenha pelo menos um animal, um manejo pendente e uma pergunta suportada pela Consulta Inteligente disponíveis e valide o fluxo enquanto houver internet.
+
+Na abertura do aplicativo, a tela começa na opção **Entrar** para facilitar o uso imediato da conta de demonstração. Não registre credenciais ou segredos neste repositório e não projete o arquivo `.env`.

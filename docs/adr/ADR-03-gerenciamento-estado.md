@@ -2,7 +2,7 @@
 
 ## Status
 
-Revisada para refletir a implementação desta etapa: o estado compartilhado está centralizado no componente raiz `App` e distribuído por propriedades e callbacks. Context API permanece como alternativa futura, não como solução atualmente adotada.
+Implementada. O estado compartilhado está centralizado no componente raiz `App` e distribuído por propriedades e callbacks. Context API permanece como alternativa futura, não como solução atualmente adotada.
 
 ## Contexto
 
@@ -50,13 +50,13 @@ ManejoContext
 
 Estados específicos de uma única tela devem continuar sendo mantidos localmente com recursos como `useState`, evitando transformar todo estado da aplicação em estado global.
 
-## Implementação nesta etapa
+## Implementação atual
 
-A aplicação ainda não implementa os contextos listados acima. O componente raiz `App` mantém a tela atual, os dados locais carregados, o animal selecionado e o estado de leitura. As telas recebem os dados e operações por propriedades; estados transitórios de formulário, busca, filtros e modais permanecem em `useState` dentro das respectivas telas.
+A aplicação não implementa os contextos listados acima. O componente raiz `App` mantém a tela atual, a sessão do Supabase Auth, os dados do usuário ativo, o animal selecionado e os estados de carregamento, erro e sincronização. A sessão de autenticação é persistida pelo cliente Supabase em AsyncStorage. As telas recebem os dados e operações por propriedades; estados transitórios de formulário, busca, filtros e modais permanecem em `useState` dentro das respectivas telas.
 
-O armazenamento persistente é encapsulado em `src/storage/localData.ts`, com AsyncStorage. Esse módulo cuida de carregar e salvar os dados, mas não é um gerenciador de estado React: a atualização da interface e a distribuição dos dados continuam sob responsabilidade do `App`.
+O cache e a fila de operações offline são persistidos em AsyncStorage. Os dados remotos são carregados e sincronizados com o Supabase; o armazenamento local não é um gerenciador de estado React nem substitui o PostgreSQL como fonte remota.
 
-Para o tamanho e o escopo da etapa, o grupo mantém essa solução simples e adia a Context API. Isso evita adicionar uma camada global sem necessidade imediata; se a árvore de propriedades ou a quantidade de estado compartilhado crescer, a decisão deverá ser reavaliada e contextos pequenos poderão ser introduzidos.
+O grupo mantém essa solução simples e adia a Context API. Isso evita adicionar uma camada global sem necessidade imediata; se a árvore de propriedades ou a quantidade de estado compartilhado crescer, a decisão deverá ser reavaliada e contextos pequenos poderão ser introduzidos.
 
 ## Alternativas consideradas
 
@@ -137,17 +137,17 @@ Uma aplicação estruturada fortemente em slices, reducers e actions passa a dep
 - A solução é compatível diretamente com React Native.
 - O estado de dados e navegação fica visível no componente raiz.
 - Estados locais permanecem próximos das telas que os utilizam.
+- A sessão autenticada e os dados carregados são mantidos no estado React e associados à conta ativa.
 
 ### Negativas
 
 - O componente `App` concentra responsabilidades e pode crescer demais.
 - Propriedades e callbacks precisam ser encaminhados manualmente entre componentes.
 - Caso a quantidade de estado compartilhado ou a profundidade de componentes cresça, pode ser necessária uma reorganização em Context API ou outra solução.
-- A autenticação exibida nesta etapa é demonstrativa; não há usuário autenticado persistido.
 
 ## Diretriz de uso atualizada
 
-Nesta etapa, o estado compartilhado permanece no `App` e é passado somente às telas que precisam dele. Context API não deve ser descrita como já implementada.
+O estado compartilhado permanece no `App` e é passado somente às telas que precisam dele. Context API não deve ser descrita como já implementada.
 
 Estados locais devem permanecer locais.
 
@@ -166,4 +166,4 @@ Dados temporários usados somente no fluxo de manejo
 
 ## Resultado
 
-Nesta etapa, o RebanhoSmart utiliza **estado React no componente raiz `App` para dados compartilhados**, propriedades e callbacks para comunicação com as telas, e `useState` local para estados específicos de cada tela. A Context API foi considerada, mas sua adoção foi adiada. A persistência AsyncStorage é responsabilidade do módulo de armazenamento e não substitui o estado React.
+O RebanhoSmart utiliza **estado React no componente raiz `App` para dados compartilhados**, propriedades e callbacks para comunicação com as telas, e `useState` local para estados específicos de cada tela. A sessão do Supabase Auth é persistida em AsyncStorage; cache e fila offline também usam AsyncStorage, enquanto a persistência remota dos dados de negócio fica no Supabase PostgreSQL. A Context API foi considerada, mas sua adoção foi adiada.

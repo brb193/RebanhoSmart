@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 
 import { getSupabaseClient } from '../lib/supabase';
+import { isNetworkUnavailable } from './network';
 
 export interface RegistrationResult {
   requiresEmailConfirmation: boolean;
@@ -80,10 +81,24 @@ export async function registerWithEmail(
 
 export async function ensureUserProfile(session: Session): Promise<void> {
   const metadataName = session.user.user_metadata.full_name;
-  const fullName = typeof metadataName === 'string' ? metadataName.trim() : '';
+  let fullName = typeof metadataName === 'string' ? metadataName.trim() : '';
 
   if (!fullName) {
-    throw new Error('O perfil da conta está sem nome completo. Entre em contato com o suporte.');
+    const client = getSupabaseClient();
+    const { data, error } = await client
+      .from('profiles')
+      .select('full_name')
+      .eq('user_id', session.user.id)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (typeof data?.full_name === 'string' && data.full_name.trim()) return;
+
+    const emailName = session.user.email?.split('@')[0]?.trim();
+    if (!emailName) {
+      throw new Error('Não foi possível determinar o nome para o perfil da conta.');
+    }
+    fullName = emailName;
   }
 
   const { error } = await getSupabaseClient()
@@ -103,6 +118,10 @@ export async function signOut(): Promise<void> {
 
 export function getAuthErrorMessage(error: unknown, action: 'login' | 'register'): string {
   const message = error instanceof Error ? error.message.toLowerCase() : '';
+
+  if (isNetworkUnavailable(error)) {
+    return 'Não foi possível conectar ao serviço. Verifique a internet e tente novamente.';
+  }
 
   if (message.includes('configure expo_public_supabase')) {
     return 'O aplicativo ainda não está configurado para acessar o serviço. Verifique a configuração e tente novamente.';

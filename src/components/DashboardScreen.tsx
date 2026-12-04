@@ -63,6 +63,7 @@ interface DashboardScreenProps {
   handlingAlertsAvailable?: boolean;
   syncStatus: 'synced' | 'offline' | 'pending';
   syncError?: boolean;
+  syncErrorDiagnostic?: string | null;
   syncConflict?: boolean;
   onRetrySync?: () => void;
   onNavigateToDashboard?: () => void;
@@ -79,6 +80,7 @@ export function DashboardScreen({
   handlingAlertsAvailable = false,
   syncStatus,
   syncError = false,
+  syncErrorDiagnostic = null,
   syncConflict = false,
   onRetrySync,
   onNavigateToDashboard,
@@ -187,6 +189,11 @@ export function DashboardScreen({
                       ? 'Pendente de sincronização. As alterações estão salvas no aparelho e serão enviadas quando possível.'
                       : 'Disponível offline. Sem conexão, os dados já carregados continuam acessíveis no aparelho.'}
                 </Text>
+                {syncError && syncErrorDiagnostic ? (
+                  <Text style={styles.syncErrorDiagnostic}>
+                    Diagnóstico: {syncErrorDiagnostic}
+                  </Text>
+                ) : null}
                 {syncError ? (
                   <Pressable
                     accessibilityRole="button"
@@ -678,6 +685,12 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 14,
     lineHeight: 20,
+  },
+  syncErrorDiagnostic: {
+    color: '#334155',
+    fontFamily: fonts.regular,
+    fontSize: 12,
+    lineHeight: 17,
   },
   retrySyncButton: {
     alignSelf: 'flex-start',

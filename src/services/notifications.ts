@@ -1,6 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
+// Avoid loading Expo Go's unsupported remote push-token registration for local reminders.
+import cancelScheduledNotificationAsync from 'expo-notifications/build/cancelScheduledNotificationAsync';
+import dismissNotificationAsync from 'expo-notifications/build/dismissNotificationAsync';
+import { getPermissionsAsync, requestPermissionsAsync } from 'expo-notifications/build/NotificationPermissions';
+import { AndroidImportance } from 'expo-notifications/build/NotificationChannelManager.types';
+import { SchedulableTriggerInputTypes } from 'expo-notifications/build/Notifications.types';
+import scheduleNotificationAsync from 'expo-notifications/build/scheduleNotificationAsync';
+import setNotificationChannelAsync from 'expo-notifications/build/setNotificationChannelAsync';
 
 import type { RemoteHandlingData } from './handlings';
 
@@ -24,7 +31,7 @@ const ANDROID_CHANNEL_ID = 'handling-reminders';
 let notificationQueue: Promise<void> = Promise.resolve();
 
 export async function getHandlingNotificationPermissionStatus(): Promise<NotificationPermissionStatus> {
-  const permissions = await Notifications.getPermissionsAsync();
+  const permissions = await getPermissionsAsync();
   if (permissions.granted) return 'granted';
   return permissions.status === 'denied' ? 'denied' : 'undetermined';
 }
@@ -34,7 +41,7 @@ export async function requestHandlingNotificationPermission(): Promise<Notificat
   const currentStatus = await getHandlingNotificationPermissionStatus();
   if (currentStatus === 'granted') return currentStatus;
 
-  const permissions = await Notifications.requestPermissionsAsync();
+  const permissions = await requestPermissionsAsync();
   if (permissions.granted) return 'granted';
   return permissions.status === 'denied' ? 'denied' : 'undetermined';
 }
@@ -97,7 +104,7 @@ async function syncHandlingNotificationsInternal(
 
     const dueAt = getReminderDate(handling.dueDate);
     const shouldNotifyImmediately = dueAt.getTime() <= Date.now();
-    const notificationId = await Notifications.scheduleNotificationAsync({
+    const notificationId = await scheduleNotificationAsync({
       content: {
         title: `Manejo previsto: ${getHandlingLabel(handling.type)}`,
         body: getReminderBody(handling.dueDate, shouldNotifyImmediately),
@@ -106,7 +113,7 @@ async function syncHandlingNotificationsInternal(
       trigger: shouldNotifyImmediately
         ? { channelId: ANDROID_CHANNEL_ID }
         : {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          type: SchedulableTriggerInputTypes.DATE,
           date: dueAt,
           ...(Platform.OS === 'android' ? { channelId: ANDROID_CHANNEL_ID } : {}),
         },
@@ -129,9 +136,9 @@ function runSerialized<T>(task: () => Promise<T>): Promise<T> {
 
 async function ensureAndroidNotificationChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
+  await setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
     name: 'Lembretes de manejo',
-    importance: Notifications.AndroidImportance.DEFAULT,
+    importance: AndroidImportance.DEFAULT,
     vibrationPattern: [0, 250, 250, 250],
     lightColor: '#1B5E20',
   });
@@ -179,8 +186,8 @@ function isReminderStore(value: unknown): value is ReminderStore {
 }
 
 async function cancelReminder(notificationId: string): Promise<void> {
-  await Notifications.cancelScheduledNotificationAsync(notificationId);
-  await Notifications.dismissNotificationAsync(notificationId);
+  await cancelScheduledNotificationAsync(notificationId);
+  await dismissNotificationAsync(notificationId);
 }
 
 function getReminderDate(dueDate: string): Date {

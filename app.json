@@ -11,7 +11,8 @@
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#F8F9FF"
-      }
+      },
+      "package": "com.rebanhosmart.app"
     },
     "plugins": [
       [

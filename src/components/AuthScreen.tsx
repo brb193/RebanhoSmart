@@ -67,7 +67,7 @@ const INITIAL_LOGIN_FORM: LoginFormState = {
 };
 
 export function AuthScreen({ onLogin, onRegister }: AuthScreenProps) {
-  const [activeTab, setActiveTab] = useState<AuthTab>('register');
+  const [activeTab, setActiveTab] = useState<AuthTab>('login');
   const [registerForm, setRegisterForm] = useState<RegisterFormState>(INITIAL_REGISTER_FORM);
   const [loginForm, setLoginForm] = useState<LoginFormState>(INITIAL_LOGIN_FORM);
   const [registerAlert, setRegisterAlert] = useState<AlertState | null>(null);

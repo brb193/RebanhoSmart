@@ -2,309 +2,115 @@
 
 ## Status
 
-Aceita como modelo conceitual para a futura persistência remota. Nesta etapa, os dados são persistidos localmente em AsyncStorage; Firestore ainda não foi integrado.
+Aceita e implementada. O backend atual utiliza Supabase Auth e PostgreSQL, com o esquema criado pelas migrations em `supabase/migrations/`. O modelo Firestore descrito no planejamento inicial foi substituído antes da implementação do backend.
 
 ## Contexto
 
-O RebanhoSmart precisa armazenar e consultar dados de animais, pesagens e manejos utilizando **Firestore** como banco remoto.
+O RebanhoSmart precisa armazenar dados de usuários, animais, pesagens, manejos e participantes de manejos. O aplicativo também precisa:
 
-Entre os requisitos que impactam diretamente a modelagem estão:
+- manter um manejo coletivo como uma única atividade, com situação individual por animal;
+- consultar o histórico de manejos de cada animal;
+- restringir os dados à conta autenticada;
+- continuar permitindo operações principais após o primeiro carregamento, mesmo sem conexão;
+- sincronizar alterações offline sem duplicar manejos;
+- detectar alterações concorrentes e evitar sobrescrita silenciosa.
 
-- registrar manejos individuais e coletivos;
-- associar um mesmo manejo a vários animais;
-- manter a situação individual de cada animal dentro de um manejo coletivo;
-- consultar o histórico de manejos de um animal;
-- identificar manejos próximos, pendentes, concluídos e atrasados;
-- impedir que um usuário acesse dados pertencentes a outro usuário;
-- evitar sobrescrita silenciosa quando duas sessões alterarem o mesmo registro.
-
-A entidade central analisada neste ADR é **Manejo**.
-
-O modelo conceitual utilizado pelo projeto considera:
-
-- **Usuario**
-- **Animal**
-- **Manejo**
-- **ManejoAnimal**
-- **Pesagem**
-
-O volume de referência do projeto é de até **400 usuários cadastrados** e uma lista principal com **40 animais** por cenário de teste.
-
-Para a etapa de codificação das telas, o requisito de persistência é local e não inclui autenticação nem sincronização remota. A modelagem Firestore deste ADR descreve o destino remoto previsto, não a implementação atual.
+O produto utiliza Supabase Auth para autenticação e PostgreSQL no Supabase para persistência remota. O acesso às tabelas é feito com a sessão do usuário e protegido por Row Level Security (RLS). O aplicativo mantém cache e fila de sincronização local no aparelho para operações offline.
 
 ## Decisão
 
-Adotar uma modelagem no Firestore com **Manejo e ManejoAnimal em coleções separadas**.
+Adotar um modelo relacional normalizado no PostgreSQL do Supabase. Cada entidade tem uma tabela própria, e a relação muitos-para-muitos entre manejos e animais é representada por `handling_animals`.
 
-Essa decisão se aplica ao armazenamento remoto planejado. A persistência implementada nesta etapa utiliza AsyncStorage e ainda não cria coleções Firestore.
+### Estrutura implementada
 
-### Persistência implementada nesta etapa
+| Tabela | Responsabilidade |
+|---|---|
+| `profiles` | Dados de perfil associados ao identificador do usuário do Supabase Auth. |
+| `animals` | Cadastro dos animais, proprietário, categoria, situação, exclusão lógica e versão para concorrência. |
+| `weighings` | Pesagens de um animal, com data e peso em quilogramas. |
+| `handlings` | Dados gerais de uma atividade sanitária ou reprodutiva, incluindo escopo, data e versão. |
+| `handling_animals` | Relação entre manejo e animal participante, com situação e data de realização individuais. |
+| `alert_dismissals` | Registro de alertas dispensados pelo usuário. |
 
-Os dados locais são salvos em uma única chave versionada (`rebanho-smart.local-data.v1`) como JSON, contendo:
+As tabelas de dados incluem `user_id`. Chaves estrangeiras compostas associam animais, pesagens, manejos e participantes ao mesmo proprietário. As tabelas têm RLS habilitado, com políticas que restringem leitura e gravação ao usuário autenticado (`auth.uid()`). As permissões para `anon` são revogadas.
 
-- animais;
-- perfis e históricos dos animais, incluindo pesagens;
-- registros de manejo;
-- alertas.
+Um manejo coletivo é armazenado como uma linha em `handlings` e uma linha em `handling_animals` para cada participante. A situação de cada animal pode, portanto, ser acompanhada sem criar uma atividade independente para cada participante.
 
-Na primeira execução, o armazenamento é inicializado uma vez com os 40 animais e alertas demonstrativos. Leituras e gravações são locais ao aparelho; não há sincronização, isolamento por usuário autenticado, resolução de conflitos entre dispositivos ou garantias de transação entre múltiplas coleções. Essas limitações são compatíveis com o escopo desta etapa e não substituem as regras futuras de segurança e consistência do Firestore.
+### Operações e consistência
 
-Estrutura conceitual:
+- As RPCs `create_handling_with_animals` e `create_handling_with_animals_idempotent` criam o manejo e seus participantes na mesma operação; a segunda recebe um identificador estável para permitir repetição segura durante a sincronização offline.
+- A RPC `complete_handling_if_version_matches` conclui um manejo somente quando a versão esperada ainda corresponde à versão do banco.
+- `animals` e `handlings` têm versão incrementada no banco. A conclusão de manejo usa a versão esperada por meio de `complete_handling_if_version_matches`; atualizações baseadas em versão antiga são rejeitadas.
+- Animais são removidos logicamente, preservando o histórico relacionado.
+- O aplicativo mantém cache e fila local de operações no AsyncStorage. Esse armazenamento é uma camada de continuidade offline, não a fonte remota definitiva.
+- As fotos permanecem no aparelho; o projeto não configura bucket de Storage para elas.
 
-```text
-usuarios/{userId}
-
-animais/{animalId}
-  userId
-  brinco
-  fotoAnimalUrl
-  nome
-  categoria
-  raca
-  sexo
-  dataNascimento
-  origem
-  observacoes
-  status
-
-manejos/{manejoId}
-  userId
-  tipo
-  tipoAplicacao
-  dataPrevista
-  dataRealizada
-  status
-  observacao
-
-manejoAnimais/{relacaoId}
-  userId
-  manejoId
-  animalId
-  status
-  dataRealizada
-
-pesagens/{pesagemId}
-  userId
-  animalId
-  peso
-  data
-```
-
-O campo `fotoAnimalUrl` é opcional e serve apenas para referenciar a foto armazenada do animal. A imagem não deve ser utilizada para reconhecimento automático de brinco, classificação, análise por IA ou extração de dados.
-
-Cada manejo coletivo será representado por **um único documento em `manejos`**.
-
-A relação entre esse manejo e cada animal participante será registrada em documentos independentes na coleção `manejoAnimais`.
-
-Isso permite que cada animal tenha sua própria situação dentro da mesma atividade coletiva.
-
-Exemplo:
-
-```text
-manejos/M001
-  userId: U01
-  tipo: vacinacao
-  tipoAplicacao: coletivo
-  dataPrevista: 2026-09-25
-  status: pendente
-
-manejoAnimais/MA001
-  userId: U01
-  manejoId: M001
-  animalId: A001
-  status: concluido
-
-manejoAnimais/MA002
-  userId: U01
-  manejoId: M001
-  animalId: A002
-  status: pendente
-```
-
-## Consultas que o modelo precisa atender
-
-### Manejos de um animal
-
-Consultar `manejoAnimais` por:
-
-```text
-animalId == A001
-```
-
-A partir dos identificadores encontrados, recuperar os manejos relacionados.
-
-### Animais de um manejo
-
-Consultar `manejoAnimais` por:
-
-```text
-manejoId == M001
-```
-
-### Manejos do usuário autenticado
-
-Consultar `manejos` por:
-
-```text
-userId == usuarioAutenticado
-```
-
-### Pesagens de um animal
-
-Consultar `pesagens` por:
-
-```text
-animalId == A001
-```
-
-e ordenar por data.
-
-## Controle de acesso
-
-Todos os registros relacionados aos dados do rebanho devem possuir o `userId` do proprietário.
-
-As regras do Firestore devem garantir que o usuário autenticado só consiga ler ou alterar documentos cujo `userId` corresponda ao seu próprio identificador.
-
-Exemplo conceitual:
-
-```text
-request.auth.uid == resource.data.userId
-```
-
-A proteção deve ocorrer nas regras do banco, e não apenas na interface do aplicativo.
-
-## Concorrência
-
-O pior caso considerado é:
-
-> Duas sessões autorizadas abrem o mesmo manejo coletivo. Uma sessão atualiza a situação de um animal enquanto outra sessão atualiza outro participante antes de receber a atualização mais recente.
-
-Com `ManejoAnimal` em documentos separados, alterações em animais diferentes atingem documentos diferentes.
-
-Quando duas sessões tentarem alterar o mesmo documento, o sistema deve respeitar o requisito de concorrência do projeto e impedir sobrescrita silenciosa de uma versão mais recente.
-
-A interface deve informar o conflito e solicitar atualização dos dados antes de uma nova tentativa.
+O esquema, as políticas, as funções e os triggers estão definidos nas migrations `20261128115300_initial_schema.sql`, `20261128170000_handling_rpc.sql`, `20261129190000_offline_handling_idempotency.sql` e `20261129204900_optimistic_concurrency.sql`.
 
 ## Alternativas consideradas
 
-### Alternativa 1 — Animais embutidos dentro do documento de Manejo
+### Alternativa 1 — Firestore com participantes embutidos no documento de manejo
 
-Estrutura conceitual:
+Cada manejo teria uma lista de animais e suas situações dentro do próprio documento.
 
-```text
-manejos/{manejoId}
-  userId
-  tipo
-  dataPrevista
-  status
-  animais:
-    animal001:
-      status: concluido
-    animal002:
-      status: pendente
-```
+**Vantagens**
 
-#### O que resolve bem
+- Uma leitura poderia recuperar o manejo e todos os participantes.
+- A estrutura seria direta para atividades pequenas.
 
-- Uma única leitura pode trazer o manejo e os participantes.
-- Estrutura simples para manejos pequenos.
-- O documento do manejo concentra todas as informações da atividade.
+**Desvantagens e consequências**
 
-#### O que quebra ou fica difícil
+- Consultar o histórico de um animal entre vários manejos seria menos direto.
+- O documento cresceria com o número de participantes.
+- Alterações de animais diferentes disputariam o mesmo documento, aumentando o risco de conflito.
 
-- Consultar todos os manejos relacionados a um animal fica menos direto.
-- O documento cresce conforme aumenta a quantidade de participantes.
-- Várias atualizações de animais diferentes acontecem sobre o mesmo documento.
-- O pior caso de concorrência concentra alterações em um único ponto.
+### Alternativa 2 — Firestore com participantes em subcoleção
 
-#### O que fica caro de mudar depois
+O manejo ficaria em um documento e seus participantes em uma subcoleção.
 
-Migrar para registros independentes exigiria separar os animais já embutidos e reconstruir seus relacionamentos com os manejos.
+**Vantagens**
 
----
+- Separa os dados gerais do manejo da situação individual dos animais.
+- Permite atualizar participantes em documentos diferentes.
 
-### Alternativa 2 — Manejo com participantes em subcoleção
+**Desvantagens e consequências**
 
-Estrutura conceitual:
+- Consultas globais por animal exigiriam consultas de grupo de coleção ou duplicação de dados.
+- A aplicação precisaria tratar a consistência e a exclusão dos documentos da subcoleção.
 
-```text
-manejos/{manejoId}
-  userId
-  tipo
-  dataPrevista
-  status
+### Alternativa 3 — Modelo relacional normalizado no PostgreSQL (escolhida)
 
-manejos/{manejoId}/animais/{animalId}
-  status
-  dataRealizada
-```
+O manejo fica em `handlings`; cada participante fica em `handling_animals`, relacionado por chaves estrangeiras.
 
-#### O que resolve bem
+**Vantagens**
 
-- Separa os dados gerais do manejo da situação de cada animal.
-- Atualizações de participantes diferentes podem ocorrer em documentos diferentes.
-- A leitura dos participantes de um manejo é direta.
+- Representa diretamente a relação muitos-para-muitos entre manejos e animais.
+- Mantém situação individual de cada participante e facilita consultas nos dois sentidos.
+- Permite restrições relacionais, integridade referencial, operações transacionais e políticas RLS.
+- Integra persistência e autenticação no Supabase já utilizado pelo aplicativo.
 
-#### O que quebra ou fica difícil
+**Desvantagens e consequências**
 
-- Consultar o histórico completo de um animal entre vários manejos é menos direto.
-- Pode exigir consultas de grupo de coleção ou duplicação de campos.
-- A exclusão do documento pai exige cuidado com os documentos da subcoleção.
-
-#### O que fica caro de mudar depois
-
-Se as consultas globais por animal se tornarem centrais, pode ser necessário mover ou duplicar as relações para uma coleção de nível superior.
-
----
-
-### Alternativa 3 — Manejo e ManejoAnimal em coleções separadas
-
-Estrutura conceitual:
-
-```text
-manejos/{manejoId}
-manejoAnimais/{relacaoId}
-```
-
-#### O que resolve bem
-
-- Facilita consultas por `manejoId` e por `animalId`.
-- Representa claramente a relação muitos-para-muitos entre manejos e animais.
-- Mantém a situação individual de cada animal.
-- Reduz conflito entre atualizações de participantes diferentes.
-- Atende bem ao histórico por animal e ao manejo coletivo.
-
-#### O que quebra ou fica difícil
-
-- Gera mais documentos no Firestore.
-- A aplicação precisa combinar informações de mais de uma coleção.
-- O Firestore não possui joins relacionais tradicionais.
-- É necessário manter consistência entre `manejos`, `manejoAnimais` e `animais`.
-
-#### O que fica caro de mudar depois
-
-Se futuramente o relacionamento deixar de ser independente, será necessário consolidar vários documentos e alterar consultas, regras e código de acesso a dados.
+- Consultas que combinam manejo, participantes e animais precisam usar relacionamentos/consultas múltiplas.
+- O grupo precisa manter migrations compatíveis com o banco e aplicá-las na ordem documentada.
+- A sincronização offline ainda exige cache e fila no aplicativo; o banco remoto não elimina esses estados locais.
 
 ## Consequências
 
 ### Positivas
 
-- O manejo coletivo continua sendo uma única atividade.
-- Cada animal possui situação individual dentro do manejo.
-- O histórico de um animal pode ser consultado pela relação `ManejoAnimal`.
-- Atualizações de animais diferentes não precisam disputar o mesmo documento.
-- A autorização por usuário pode ser aplicada diretamente aos documentos.
-- O modelo acompanha os requisitos funcionais de manejo coletivo e histórico.
+- A implementação atual e sua documentação usam o mesmo modelo de dados.
+- O manejo coletivo permanece uma atividade única com estado por animal.
+- RLS protege os dados no banco, não apenas na interface.
+- Chaves estrangeiras ajudam a impedir relações entre registros de proprietários diferentes.
+- RPCs e controle de versão tratam operações atômicas, repetição offline e concorrência nos fluxos implementados.
 
 ### Negativas
 
-- O número de documentos armazenados é maior.
-- Algumas telas exigirão consultas em mais de uma coleção.
-- A aplicação deverá tratar a combinação dos dados sem depender de joins tradicionais.
-- A consistência entre documentos relacionados deverá ser controlada pela aplicação e pelas operações do Firestore.
+- A instalação de um ambiente novo requer configurar Supabase, variáveis de ambiente e aplicar as migrations na ordem indicada no README.
+- A interface precisa combinar dados relacionados e tratar falhas de rede e sincronização.
+- O uso offline depende de dados previamente carregados e de espaço local no dispositivo.
 
 ## Resultado
 
-A modelagem-alvo para a futura integração com Firestore será baseada em **coleções separadas para `Manejo` e `ManejoAnimal`**, mantendo `Animal` e `Pesagem` também como registros independentes.
-
-Essa estrutura preserva um único manejo coletivo, permite situação individual por animal e oferece consultas nas duas direções: animais de um manejo e manejos de um animal. Nesta etapa, a implementação efetiva é local, em AsyncStorage, conforme descrito acima; a modelagem remota ainda não está implementada.
+O modelo implementado é **Supabase PostgreSQL**, com `handling_animals` como tabela associativa, RLS por usuário e migrations versionadas. Firestore foi uma alternativa do planejamento inicial, mas não é o banco usado pelo aplicativo entregue. O grupo confirmou que aplicou as migrations no projeto Supabase.

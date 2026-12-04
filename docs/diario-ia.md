@@ -37,8 +37,8 @@ Removemos funcionalidades que ampliavam demais o domínio, mantendo somente o qu
 - transformação de requisitos não funcionais vagos em critérios mensuráveis.
 
 **Resultado aproveitado:**
-- RF-01 a RF-19;
-- RNF-01 a RNF-05;
+- RF-01 a RF-15, conforme o PRD atual: autenticação, cadastro e consulta de animais, pesagens, manejos individuais e coletivos, alertas, Consulta Inteligente e contingência da IA;
+- RNF-01 a RNF-04: capacidade e desempenho, operação offline, concorrência otimista e ergonomia/acessibilidade;
 - cenários de autenticação, CRUD, manejo coletivo, offline, IA indisponível e concorrência.
 
 **Revisão humana:**
@@ -139,21 +139,24 @@ Tabs para áreas principais e Stack para fluxos lineares de cadastro, detalhes, 
 
 ## Sessão 7 — ADR-02: Modelagem de Dados
 
-**Objetivo:** comparar formas de modelar manejos coletivos no Firestore.
+**Objetivo:** comparar formas de modelar manejos coletivos. O planejamento inicial avaliou alternativas no Firestore; essa escolha foi posteriormente revista quando o grupo definiu o backend Supabase/PostgreSQL.
 
 **Alternativas analisadas com apoio da IA:**
 1. animais embutidos no documento de Manejo;
 2. participantes em subcoleção;
 3. `Manejo` e `ManejoAnimal` em coleções separadas.
 
-**Decisão do grupo:**
-**Manejo e ManejoAnimal em coleções separadas.**
+**Decisão inicial:**
+`Manejo` e `ManejoAnimal` em coleções separadas no modelo Firestore planejado.
 
 **Motivo resumido:**
 Permite manter um único manejo coletivo, situação individual por animal e consultas por manejo ou por animal.
 
 **Consequência aceita:**
 Mais documentos e necessidade de combinar dados de diferentes coleções.
+
+**Revisão para a implementação final:**
+Na integração do backend, o grupo adotou Supabase/PostgreSQL. O manejo coletivo é representado por uma linha em `handlings` e seus participantes por linhas relacionadas em `handling_animals`. Essa revisão está registrada no [ADR-02](adr/ADR-02-modelagem-dados.md); Firestore não é utilizado pelo aplicativo.
 
 ---
 
@@ -229,7 +232,7 @@ O usuário apontou os conflitos visuais e confirmou que os testes da sessão 2 p
 
 **Resultado aproveitado:**
 - instruções para executar o projeto a partir de clone limpo;
-- documentação explícita de que Tabs + Stack, Context API e Firestore são decisões-alvo/futuras, enquanto a implementação desta etapa usa navegação por estado/callbacks, estado React no `App` e persistência local AsyncStorage.
+- documentação de que Tabs + Stack e Context API eram decisões-alvo, enquanto a implementação daquela etapa usava navegação por estado/callbacks, estado React no `App` e persistência local AsyncStorage. A escolha de Firestore ainda era apenas uma hipótese de backend e foi substituída pela implementação Supabase/PostgreSQL descrita na sessão 12.
 
 **Revisão humana:**
 O usuário confirmou a conclusão dos testes das listagens e conduziu a priorização das entregas. O grupo deve revisar o conteúdo final dos ADRs e do diário antes da submissão.
@@ -337,6 +340,25 @@ Um aviso às 9h na data prevista de cada manejo pendente. Para manejos já atras
 
 **Revisão humana:**
 O usuário confirmou que a fase foi concluída após os testes no dispositivo. As verificações técnicas também passaram: TypeScript, exportação Android e verificação de formatação do diff.
+
+---
+
+## Sessão 17 — Alinhamento dos documentos com a implementação final
+
+**Objetivo:** corrigir divergências entre a documentação arquitetural, o PRD vigente e o aplicativo entregue.
+
+**Uso da IA:**
+- revisão do ADR de modelagem com base no esquema e nas migrations Supabase;
+- atualização do registro das alternativas iniciais de modelagem para distinguir o planejamento Firestore do backend efetivamente implantado;
+- conferência das faixas de requisitos funcionais e não funcionais registradas no diário com o PRD atual.
+
+**Resultado aproveitado:**
+- ADR-02 atualizado para Supabase/PostgreSQL, incluindo tabelas, RLS, operações de manejo, sincronização offline e concorrência;
+- ADR-03 atualizado para descrever a sessão Supabase persistida e o estado compartilhado atualmente mantido no `App`;
+- diário corrigido para RF-01 a RF-15 e RNF-01 a RNF-04, com o histórico da decisão Firestore identificado como planejamento inicial já substituído.
+
+**Revisão humana:**
+O grupo confirmou que as migrations documentadas foram aplicadas no projeto Supabase. O conteúdo atualizado será revisado pelo grupo antes de publicar as alterações pendentes.
 
 ---
 
